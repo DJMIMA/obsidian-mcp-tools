@@ -28,13 +28,13 @@
 		"rxjs": "^7.8.2",
 		"semver": "^7.8.6",
 		"shared": "workspace:*",
-		"svelte": "^5.58.1",
+		"svelte": "^5.59.2",
 		"svelte-preprocess": "^6.0.5"
 	},
 	"devDependencies": {
 		"@types/bun": "latest",
 		"@types/express": "^4.17.25",
-		"@types/node": "^26.6.6",
+		"@types/node": "^26.6.11",
 		"@types/semver": "^7.8.0",
 		"archiver": "^8.0.0",
 		"obsidian": "latest",
