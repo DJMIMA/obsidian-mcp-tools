@@ -366,5 +366,5 @@ cd packages/mcp-server && bun run build:windows && bun run verify:paths
 
 - `bun run version [patch|minor|major]`（`scripts/version.ts`）が package.json → manifest.json → versions.json の順に更新し、`git add` / `commit` / `tag` / `push` / `push origin <tag>` まで一括で行う。作業ツリーが clean で `main` にいないと止まる（`FORCE=true` で回避）。タグ push で `.github/workflows/release.yml` が走り、全プラットフォームのバイナリと plugin zip を GitHub Release に上げる。push 先はどちらも `origin`（このフォーク）。
 - プラグインは起動時に `bin/mcp-server.exe --version` の出力と `manifest.version` を semver 比較し、サーバが古ければ `outdated` と表示する（`services/status.ts`）。自前ビルドのバイナリでもルート package.json の版が焼き込まれるので、プラグインとサーバを同じコミットからビルドすれば一致する。
-- `features/core/index.ts` の `new Server({ name: "obsidian-mcp-tools", version: "0.1.0" })` は固定文字列で、package.json と同期していない。MCP クライアントに見える版はこれ。
+- MCP クライアントに見えるサーバの版（`initialize` の `serverInfo.version`）は、`features/core/index.ts` が `getVersion()` でルート package.json の版を渡している。0.3.0 より前は `"0.1.0"` の固定文字列だった。
 - Local REST API 側: プラグインは npm パッケージ `obsidian-local-rest-api` ^5.3.0（lock: 5.3.0）を `getAPI` と型のためだけに依存している。**実行時に必要な Local REST API の版はコード上どこにも検査・固定されていない**。manifest の `minAppVersion` は `1.11.4`。

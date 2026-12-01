@@ -39,6 +39,7 @@ The first release of this fork. It changes how the MCP server is installed and n
 - The `fetch` tool reported more content after the last page, so a model could keep paging past the end.
 - Tool descriptions now match what the tools do (for example, `create_vault_file` and `update_active_file` replace the whole file).
 - The settings screen did not report a missing Local REST API key.
+- The MCP server reported version `0.1.0` to clients. It now reports the release version.
 - Production builds of the plugin were compiled in Svelte's development mode.
 
 ### Security
@@ -53,6 +54,10 @@ These changes keep tool calls away from anything outside the vault and from code
 - The plugin runs the server's `--version` without a shell and opens folders with Electron's `shell.openPath`.
 - The settings screen warns when the embedding API URL is plain http to another machine.
 - CI and release workflows pin actions to commit SHAs and run tests before publishing. CI fails on any `bun audit` finding.
+
+### Changed
+
+- The plugin's author is listed as "Jack Steam, DJ MIMA".
 
 ### Removed
 
