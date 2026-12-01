@@ -32,6 +32,8 @@ export interface IndexerStatus {
   reason?: string;
   progress: { done: number; total: number } | null;
   tokens: TokenCounts;
+  /** When an incremental update (not a full build) last changed the index; null if never. */
+  updatedAt: number | null;
 }
 
 export interface IndexEstimate {
@@ -48,6 +50,10 @@ export interface IndexerOptions {
   maxChunkChars: number;
   initial: { state: IndexState; reason?: string };
   tokens: TokenCounts;
+  /** Restored from the manifest; see IndexerStatus.updatedAt. */
+  updatedAt?: number | null;
+  /** Defaults to Date.now. */
+  now?(): number;
   sleep(ms: number): Promise<void>;
   /** Runs `fn` after `ms` and returns a function that cancels it. */
   schedule(fn: () => void, ms: number): () => void;
@@ -88,6 +94,7 @@ export class Indexer {
   private reason: string | undefined;
   private progress: { done: number; total: number } | null = null;
   private readonly tokens: TokenCounts;
+  private updatedAt: number | null;
   private readonly changed = new Set<string>();
   private renames: [string, string][] = [];
   private chain: Promise<void> = Promise.resolve();
@@ -101,6 +108,7 @@ export class Indexer {
     this.state = o.initial.state;
     this.reason = o.initial.reason;
     this.tokens = { ...o.tokens };
+    this.updatedAt = o.updatedAt ?? null;
   }
 
   status(): IndexerStatus {
@@ -109,6 +117,7 @@ export class Indexer {
       ...(this.reason !== undefined ? { reason: this.reason } : {}),
       progress: this.progress ? { ...this.progress } : null,
       tokens: { ...this.tokens },
+      updatedAt: this.updatedAt,
     };
   }
 
@@ -259,6 +268,11 @@ export class Indexer {
     if (!this.disposed) this.o.onChange();
   }
 
+  /** A note was embedded, failed or removed. Full builds are recorded separately (completedAt). */
+  private markUpdated(): void {
+    if (this.state !== "building") this.updatedAt = (this.o.now ?? Date.now)();
+  }
+
   private advance(): void {
     if (this.progress) this.progress.done++;
   }
@@ -267,7 +281,10 @@ export class Indexer {
     const plan = planReconcile(this.o.vault.listMarkdownFiles(), this.o.store, this.o.excludeFolders);
     const recycled = recycleChunks(plan.remove.map((path) => this.o.store.get(path)));
     for (const path of plan.remove) this.o.store.removeNote(path);
-    if (plan.remove.length > 0) this.changedStore();
+    if (plan.remove.length > 0) {
+      this.markUpdated();
+      this.changedStore();
+    }
     if (isBuild) this.progress = { done: plan.total - plan.check.length, total: plan.total };
     return this.embedNotes(plan.check, recycled);
   }
@@ -277,14 +294,15 @@ export class Indexer {
     const recycled = recycleChunks(renames.map(([oldPath]) => this.o.store.get(oldPath)));
     const todo = new Set(paths);
     for (const [oldPath, newPath] of renames) {
-      this.o.store.removeNote(oldPath);
+      if (this.o.store.removeNote(oldPath)) this.markUpdated();
       todo.add(newPath);
     }
     const check: FileStat[] = [];
     todo.forEach((path) => {
       const file = files.get(path);
-      if (!file || isExcluded(path, this.o.excludeFolders)) this.o.store.removeNote(path);
-      else check.push(file);
+      if (!file || isExcluded(path, this.o.excludeFolders)) {
+        if (this.o.store.removeNote(path)) this.markUpdated();
+      } else check.push(file);
     });
     this.changedStore();
     return this.embedNotes(check, recycled);
@@ -321,7 +339,7 @@ export class Indexer {
   private async prepare(file: FileStat, recycled: Map<string, Float32Array>): Promise<Job | null> {
     const source = await this.o.vault.readNote(file.path);
     if (source === "missing") {
-      this.o.store.removeNote(file.path);
+      if (this.o.store.removeNote(file.path)) this.markUpdated();
       this.advance();
       this.changedStore();
       return null;
@@ -373,6 +391,7 @@ export class Indexer {
         vector: job.vectors[i] as Float32Array,
       })),
     );
+    this.markUpdated();
     this.advance();
     this.changedStore();
   }
@@ -389,6 +408,7 @@ export class Indexer {
   private fail(job: Job, message: string): void {
     job.failed = true;
     this.o.store.putFailedNote(job.path, job.stat, message);
+    this.markUpdated();
     this.advance();
     this.changedStore();
   }

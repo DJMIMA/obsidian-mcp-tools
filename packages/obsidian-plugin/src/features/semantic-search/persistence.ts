@@ -23,6 +23,8 @@ export interface IndexManifest {
   shardCount: number;
   buildState: BuildState;
   completedAt: number | null;
+  /** Last incremental update; absent in manifests written before it was added. */
+  updatedAt?: number | null;
   tokens: { lastBuild: number; total: number };
 }
 
@@ -46,6 +48,7 @@ export function newManifest(fingerprint: string): IndexManifest {
     shardCount: SHARD_COUNT,
     buildState: "running",
     completedAt: null,
+    updatedAt: null,
     tokens: { lastBuild: 0, total: 0 },
   };
 }
