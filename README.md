@@ -1,229 +1,176 @@
-# MCP Tools for Obsidian
+# MCP Tools for Obsidian (personal fork)
 
-[![GitHub release (latest by date)](https://img.shields.io/github/v/release/jacksteamdev/obsidian-mcp-tools)](https://github.com/jacksteamdev/obsidian-mcp-tools/releases/latest)
-[![Build status](https://img.shields.io/github/actions/workflow/status/jacksteamdev/obsidian-mcp-tools/release.yml)](https://github.com/jacksteamdev/obsidian-mcp-tools/actions)
-[![License](https://img.shields.io/github/license/jacksteamdev/obsidian-mcp-tools)](LICENSE)
+[![CI](https://github.com/DJMIMA/obsidian-mcp-tools/actions/workflows/ci.yml/badge.svg)](https://github.com/DJMIMA/obsidian-mcp-tools/actions/workflows/ci.yml)
+[![License](https://img.shields.io/github/license/DJMIMA/obsidian-mcp-tools)](LICENSE)
 
-[Features](#features) | [Installation](#installation) | [Configuration](#configuration) | [Troubleshooting](#troubleshooting) | [Security](#security) | [Development](#development) | [Support](#support)
+English | [日本語](README.ja.md)
 
-> **⚠️ Project Archived**
-> 
-> I'm grateful to all the users who have downloaded this plugin over the past year. Watching the Obsidian store install count climb to 87k has been fun! I never expected it to become the #1 MCP-related Obsidian plugin. 
+> [!Note]
+> This is a **personal fork** of [jacksteamdev/obsidian-mcp-tools](https://github.com/jacksteamdev/obsidian-mcp-tools). The upstream project has been archived by its author and is no longer updated.
 >
-> This project was originally a labor of love for my partner, who was using Obsidian and wanted to chat with her notes. We're not using Obsidian currently, so I have decided to step aside to allow plugin developers who have a vested interest in the Obsidian ecosystem to gain users.
-> 
-> There are at least five alternatives published to the Obsidian Community Plugins store, with many more MCP-related beta plugins available through BRAT. I'm not going to make recommendations for a specific plugin; I'll leave that to the user's discretion.
+> - It is maintained by one person, mainly so that it works with my own vault.
+> - It is not published to Obsidian's Community Plugins. The "MCP Tools" plugin in the store is the upstream version, not this one.
+> - Changes are not sent upstream, and upstream is not synced. Responses to issues and pull requests are not guaranteed.
+> - It is only tested on Windows with Claude Desktop.
 
-MCP Tools for Obsidian enables AI applications like Claude Desktop to securely access and work with your Obsidian vault through the Model Context Protocol (MCP). MCP is an open protocol that standardizes how AI applications can interact with external data sources and tools while maintaining security and user control. [^2]
+MCP Tools lets MCP clients such as Claude Desktop read, write and search your Obsidian vault through the [Model Context Protocol](https://modelcontextprotocol.io/introduction). It has two parts:
 
-This plugin consists of two parts:
-1. An Obsidian plugin that adds MCP capabilities to your vault
-2. A local MCP server that handles communication with AI applications
+1. **Obsidian plugin**: provides the settings screen, builds the semantic search index, runs Templater, and adds routes to Local REST API.
+2. **MCP server** (a single binary): started by the MCP client; it reaches your vault through the [Local REST API](https://github.com/coddingtonbear/obsidian-local-rest-api) plugin.
 
-When you install this plugin, it will help you set up both components. The MCP server acts as a secure bridge between your vault and AI applications like Claude Desktop. This means AI assistants can read your notes, execute templates, and perform semantic searches - but only when you allow it and only through the server's secure API. The server never gives AI applications direct access to your vault files. [^3]
+The plugin and the server do not talk to each other directly. The server connects to Local REST API over HTTPS, and the plugin adds its own routes to Local REST API.
 
-> **Privacy Note**: When using Claude Desktop with this plugin, your conversations with Claude are not used to train Anthropic's models by default. [^1]
+## Changes from upstream
 
-## Features
+The full history and the reasoning behind each change are in [CLAUDE.md](CLAUDE.md) (in Japanese).
 
-When connected to an MCP client like Claude Desktop, this plugin enables:
+### Features
 
-- **Vault Access**: Allows AI assistants to read and reference your notes while maintaining your vault's security [^4]
-- **Semantic Search**: AI assistants can search your vault based on meaning and context, not just keywords, using an embedding model you choose (Cohere or any OpenAI-compatible API) [^5]
-- **Template Integration**: Execute Obsidian templates through AI interactions, with dynamic parameters and content generation [^6]
+- **Semantic search now uses its own embedding index** instead of Smart Connections. It embeds each heading section with Cohere (e.g. `embed-v5.0-fast`) or any OpenAI-compatible `/embeddings` API. The index lives in the vault (`.obsidian/plugins/mcp-tools/semantic-index/`) and is updated incrementally when notes change. API keys are kept in Obsidian's SecretStorage.
+- Search results are capped per note (2 sections by default) and in length (300 characters by default), so a single `search_vault_smart` call does not use a huge number of tokens.
+- `patch_vault_file` / `patch_active_file` resolve a partial heading (for example, just the leaf heading) to its full path. If several headings match, or none does, nothing is written and the candidates are returned.
+- `list_vault_files` returns `{ count, files }`.
 
-All features require an MCP-compatible client like Claude Desktop, as this plugin provides the server component that enables these integrations. The plugin does not modify Obsidian's functionality directly - instead, it creates a secure bridge that allows AI applications to work with your vault in powerful ways.
+### Bug fixes
 
-## Prerequisites
+- Files in subfolders (`folder/note.md`) could not be read or written, because the whole path went through `encodeURIComponent` and `/` became `%2F`.
+- PATCH always failed with Local REST API 5.x. It now sends markdown-patch 2.0 JSON instructions, which also allows non-ASCII headings.
+- PATCH to a heading that did not exist silently created a new heading at the end of the file. Creating missing targets is now off by default.
+- Reading a note with `format: "json"` failed when its frontmatter contained lists or numbers.
+- When a tool failed, the client only showed `Tool execution failed`. Tools now return the reason (file not found, authentication failed, cannot reach Obsidian, and so on) and the request that was sent, with the API key masked.
+- Dataview DQL in `search_vault` always failed, because Local REST API 4.0 removed it. Only JsonLogic is accepted now.
+- With several Templater tags in one note, arguments after the first tag were not detected.
 
-### Required
+### Security
 
-- [Obsidian](https://obsidian.md/) v1.7.7 or higher
-- [Claude Desktop](https://claude.ai/download) installed and configured
-- [Local REST API](https://github.com/coddingtonbear/obsidian-local-rest-api) plugin installed and configured with an API key
+These changes keep tool calls away from anything outside the vault and from code execution, even when an LLM is steered by instructions hidden in a web page or a note it reads (prompt injection).
 
-### Recommended
+- Vault paths containing `..`, folders starting with a dot (`.obsidian`, `.git`, ...), `\` and similar are rejected.
+- `execute_template` only runs files inside the Templater template folder and `Prompts/`. MCP tools cannot write to those folders.
+- The `fetch` tool only reads public http(s) pages. `file://`, localhost, LAN addresses and cloud metadata addresses are rejected, and responses are cut off at 5 MB.
+- Certificate checks are skipped only for the connection to Local REST API, not for the whole process as before.
+- Logs no longer contain note content or tool arguments. The default log level is INFO.
+- The "Install Server" button, which downloaded binaries from upstream's GitHub Releases without verifying a hash, has been removed.
+- GitHub Actions in CI and release are pinned to commit SHAs, and CI fails if `bun audit` reports any vulnerability.
 
-- [Templater](https://silentvoid13.github.io/Templater/) plugin for enhanced template functionality
+### Removed or changed
+
+- The "Install Server" / "Update" buttons. You build the MCP server yourself and put it in place (see below).
+- `packages/test-site`, a dummy site for manual testing.
+- Dependencies are updated throughout (MCP SDK 1.32, arktype 2.2, Svelte 5, ESLint 10, type checking with TypeScript 7, and more).
+- Requires Obsidian 1.11.4 or later (for SecretStorage) and Local REST API 5.x.
+
+## Requirements
+
+- [Obsidian](https://obsidian.md/) 1.11.4 or later (desktop)
+- [Local REST API](https://github.com/coddingtonbear/obsidian-local-rest-api) plugin 5.x, with an API key set
+- An MCP client such as [Claude Desktop](https://claude.ai/download)
+- For semantic search: a Cohere API key, or an OpenAI-compatible embeddings API
+- For templates: the [Templater](https://silentvoid13.github.io/Templater/) plugin
+- To build: [Bun](https://bun.sh/) (CI uses 1.4.4)
 
 ## Installation
 
-> [!Important]
-> This plugin requires a secure server component that runs locally on your computer. The server is distributed as a signed executable, with its complete source code available in `packages/mcp-server/`. For details about our security measures and code signing process, see the [Security](#security) section.
+This fork is not available from the plugin store. Build the plugin and the server **from the same commit**. If their versions differ, every write tool may be rejected.
 
-1. Install the plugin from Obsidian's Community Plugins
-2. Enable the plugin in Obsidian settings
-3. Open the plugin settings
-4. Click "Install Server" to download and configure the MCP server
+### 1. Build (or use the CI artifacts)
 
-Clicking the install button will:
+```bash
+bun install
+cd packages/obsidian-plugin && bun run build      # writes main.js to the repository root
+cd ../mcp-server && bun run build:windows         # writes dist/mcp-server-windows.exe
+```
 
-- Download the appropriate MCP server binary for your platform
-- Configure Claude Desktop to use the server
-- Set up necessary permissions and paths
+To skip building, download the `mcp-tools-windows-<sha>` artifact from the `windows` job in [Actions](https://github.com/DJMIMA/obsidian-mcp-tools/actions/workflows/ci.yml). It contains `main.js`, `manifest.json` and `mcp-server-windows.exe`, and is kept for 14 days.
 
-### Installation Locations
+### 2. Put the files in your vault
 
-- **Server Binary**: {vault}/.obsidian/plugins/obsidian-mcp-tools/bin/
-- **Log Files**:
-  - macOS: ~/Library/Logs/obsidian-mcp-tools
-  - Windows: %APPDATA%\obsidian-mcp-tools\logs
-  - Linux: ~/.local/share/obsidian-mcp-tools/logs
+```
+<vault>/.obsidian/plugins/mcp-tools/
+├── main.js
+├── manifest.json
+└── bin/
+    └── mcp-server.exe   ← renamed from mcp-server-windows.exe
+```
 
-## Configuration
+While developing, you can link the repository instead of copying: `cd packages/obsidian-plugin && bun run link <vault>/.obsidian` (on Windows this needs permission to create symbolic links).
 
-After clicking the "Install Server" button in the plugin settings, the plugin will automatically:
+### 3. Register the server in Claude Desktop
 
-1. Download the appropriate MCP server binary
-2. Use your Local REST API plugin's API key
-3. Configure Claude Desktop to use the MCP server
-4. Set up appropriate paths and permissions
+Enable the plugin in Obsidian and click "Register in Claude Desktop" in its settings. It reads the API key from Local REST API and adds this entry to `claude_desktop_config.json`. Writing it by hand works the same way:
 
-While the configuration process is automated, it requires your explicit permission to install the server binary and modify the Claude Desktop configuration. No additional manual configuration is required beyond this initial setup step.
+```json
+{
+  "mcpServers": {
+    "obsidian-mcp-tools": {
+      "command": "<vault>\\.obsidian\\plugins\\mcp-tools\\bin\\mcp-server.exe",
+      "env": { "OBSIDIAN_API_KEY": "<your Local REST API key>" }
+    }
+  }
+}
+```
 
-## Troubleshooting
+Then restart Claude Desktop.
 
-If you encounter issues:
+### 4. Build the semantic search index (optional)
 
-1. Check the plugin settings to verify:
-   - All required plugins are installed
-   - The server is properly installed
-   - Claude Desktop is configured
-2. Review the logs:
-   - Open plugin settings
-   - Click "Open Logs" under Resources
-   - Look for any error messages or warnings
-3. Common Issues:
-   - **Server won't start**: Ensure Claude Desktop is running
-   - **Connection errors**: Verify Local REST API plugin is configured
-   - **Permission errors**: Try reinstalling the server
+In the plugin settings, choose an embedding provider, enter its API key, and click the button to build the index. Building sends the whole vault to the embedding API, so nothing is sent until you click it. After that, the index is updated automatically as notes change.
 
-## Security
+## MCP server environment variables
 
-### Binary Distribution
+Set these under `env` in `claude_desktop_config.json`.
 
-- All releases are built using GitHub Actions with reproducible builds
-- Binaries are signed and attested using SLSA provenance
-- Release workflows are fully auditable in the repository
+| Variable | Default | Description |
+|---|---|---|
+| `OBSIDIAN_API_KEY` | (required) | Local REST API key |
+| `OBSIDIAN_HOST` | `127.0.0.1` | Local REST API host |
+| `OBSIDIAN_PORT` | `27124` (`27123` with HTTP) | Port |
+| `OBSIDIAN_USE_HTTP` | `false` | `true` to connect over HTTP instead of HTTPS |
+| `OBSIDIAN_REQUEST_TIMEOUT_MS` | no limit | Timeout for requests to Local REST API |
+| `OBSIDIAN_MCP_LOG_LEVEL` | `INFO` | `DEBUG` / `INFO` / `WARN` / `ERROR` / `FATAL` |
+| `OBSIDIAN_MCP_FETCH_ALLOW_PRIVATE` | `false` | `true` lets the `fetch` tool read LAN addresses |
 
-### Runtime Security
+On Windows, the log is written to `%USERPROFILE%\AppData\Local\Logs\Claude\mcp-server-obsidian-mcp-tools.log`.
 
-- The MCP server runs with minimal required permissions
-- All communication is encrypted
-- API keys are stored securely using platform-specific credential storage
+## Tools
 
-### Binary Verification
+| Category | Tools |
+|---|---|
+| Vault files | `list_vault_files`, `get_vault_file`, `create_vault_file`, `append_to_vault_file`, `patch_vault_file`, `delete_vault_file` |
+| Active file | `get_active_file`, `update_active_file`, `append_to_active_file`, `patch_active_file`, `delete_active_file`, `show_file_in_obsidian` |
+| Search | `search_vault` (JsonLogic), `search_vault_simple`, `search_vault_smart` (semantic) |
+| Other | `execute_template` (Templater), `fetch` (web pages), `get_server_info` |
 
-The MCP server binaries are published with [SLSA Provenance attestations](https://slsa.dev/provenance/v1), which provide cryptographic proof of where and how the binaries were built. This helps ensure the integrity and provenance of the binaries you download.
-
-To verify a binary using the GitHub CLI:
-
-1. Install GitHub CLI:
-
-   ```bash
-   # macOS (Homebrew)
-   brew install gh
-
-   # Windows (Scoop)
-   scoop install gh
-
-   # Linux
-   sudo apt install gh  # Debian/Ubuntu
-   ```
-
-2. Verify the binary:
-   ```bash
-   gh attestation verify --owner jacksteamdev <binary path or URL>
-   ```
-
-The verification will show:
-
-- The binary's SHA256 hash
-- Confirmation that it was built by this repository's GitHub Actions workflows
-- The specific workflow file and version tag that created it
-- Compliance with SLSA Level 3 build requirements
-
-This verification ensures the binary hasn't been tampered with and was built directly from this repository's source code.
-
-### Reporting Security Issues
-
-Please report security vulnerabilities via our [security policy](SECURITY.md).
-Do not report security vulnerabilities in public issues.
+Notes in the vault's `Prompts/` folder tagged `mcp-tools-prompt` are also exposed as MCP prompts.
 
 ## Development
 
-This project uses a monorepo structure with feature-based architecture. For detailed project architecture documentation, see [.clinerules](.clinerules).
-
-### Using Cline
-
-Some code in this project was implemented using the AI coding agent [Cline](https://cline.bot). Cline uses `cline_docs/` and the `.clinerules` file to understand project architecture and patterns when implementing new features.
-
-### Workspace
-
-This project uses a [Bun](https://bun.sh/) workspace structure:
+This is a Bun workspace monorepo.
 
 ```
 packages/
-├── mcp-server/        # Server implementation
+├── mcp-server/        # MCP server
 ├── obsidian-plugin/   # Obsidian plugin
-└── shared/           # Shared utilities and types
+└── shared/            # Shared types, schemas and logger
 ```
 
-### Building
+```bash
+bun run check                                   # type check all packages
+bun run lint                                    # ESLint
+cd packages/mcp-server && bun test              # server unit tests
+cd packages/obsidian-plugin && bun test src     # plugin unit tests
+```
 
-1. Install dependencies:
-   ```bash
-   bun install
-   ```
-2. Build all packages:
-   ```bash
-   bun run build
-   ```
-3. For development:
-   ```bash
-   bun run dev
-   ```
+There are also integration tests against a real Obsidian. They need Obsidian and Local REST API running, and the API key in the Claude Desktop config.
 
-### Requirements
+```bash
+cd packages/mcp-server && bun run build:windows
+bun run verify:paths      # paths, PATCH, error messages, safety checks
+bun run verify:semantic   # semantic search
+```
 
-- [bun](https://bun.sh/) v1.1.42 or higher
-- TypeScript 5.0+
-
-## Contributing
-
-**Before contributing, please read our [Contributing Guidelines](CONTRIBUTING.md) including our community standards and behavioral expectations.**
-
-1. Fork the repository
-2. Create a feature branch
-3. Make your changes
-4. Run tests:
-   ```bash
-   bun test
-   ```
-5. Submit a pull request
-
-We welcome genuine contributions but maintain strict community standards. Be respectful and constructive in all interactions.
-
-## Support
-
-- 💬 [Join our Discord](https://discord.gg/q59pTrN9AA) for questions, discussions, and community support
-- [Open an issue](https://github.com/jacksteamdev/obsidian-mcp-tools/issues) for bug reports and feature requests
-
-**Please read our [Contributing Guidelines](CONTRIBUTING.md) before posting.** We maintain high community standards and have zero tolerance for toxic behavior.
-
-## Changelog
-
-See [GitHub Releases](https://github.com/jacksteamdev/obsidian-mcp-tools/releases) for detailed changelog information.
+Architecture notes, the reasons behind the current behavior, and past bugs are in [CLAUDE.md](CLAUDE.md) (in Japanese). `CONTRIBUTING.md`, `SECURITY.md`, `.clinerules` and the templates under `.github/` are left over from upstream and are not used by this fork.
 
 ## License
 
-[MIT License](LICENSE)
-
-## Footnotes
-
-[^1]: For information about Claude data privacy and security, see [Claude AI's data usage policy](https://support.anthropic.com/en/articles/8325621-i-would-like-to-input-sensitive-data-into-free-claude-ai-or-claude-pro-who-can-view-my-conversations)
-[^2]: For more information about the Model Context Protocol, see [MCP Introduction](https://modelcontextprotocol.io/introduction)
-[^3]: For a list of available MCP Clients, see [MCP Example Clients](https://modelcontextprotocol.io/clients)
-[^4]: Requires Obsidian plugin Local REST API
-[^5]: Requires an embedding API key (or a local OpenAI-compatible server) set in the MCP Tools plugin settings
-[^6]: Requires Obsidian plugin Templater
+[MIT License](LICENSE). The original code is copyright Jack Steam. Many thanks to the upstream author.
