@@ -59,6 +59,7 @@ jobs:
           generate_release_notes: true
           fail_on_unmatched_files: true
           body: |
+            📄 What changed: [CHANGELOG.md](${{ github.server_url }}/${{ github.repository }}/blob/${{ github.ref_name }}/CHANGELOG.md)
             ✨ This release includes attested build artifacts.
             📝 View attestation details in the [workflow run](${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }})
           files: |
