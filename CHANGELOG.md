@@ -1,0 +1,63 @@
+# Changelog
+
+Changes in this fork of [jacksteamdev/obsidian-mcp-tools](https://github.com/jacksteamdev/obsidian-mcp-tools). Versions up to 0.2.33 were released by upstream; see [upstream's releases](https://github.com/jacksteamdev/obsidian-mcp-tools/releases) for them.
+
+The reasoning behind each change, and how it was verified, is in [CLAUDE.md](CLAUDE.md) (in Japanese).
+
+## 0.3.0 - 2026-12-01
+
+The first release of this fork. It changes how the MCP server is installed and needs newer versions of Obsidian and Local REST API, so read "Breaking changes" before upgrading.
+
+### Breaking changes
+
+- **The "Install Server" and "Update" buttons are removed.** They downloaded the archived upstream binary without verifying it. Build the MCP server yourself (or take it from this fork's CI artifacts or releases) and put it at `<vault>/.obsidian/plugins/mcp-tools/bin/mcp-server.exe`. The settings screen shows whether the binary is found and its version, and "Register in Claude Desktop" adds it to Claude Desktop's config.
+- **Requires Local REST API 5.x** (PATCH is sent as markdown-patch 2.0 JSON) and **Obsidian 1.11.4 or later** (API keys for semantic search are kept in SecretStorage).
+- **Semantic search no longer uses Smart Connections.** It uses this plugin's own index, which you build once from the settings screen with an embedding API key.
+- **`search_vault` accepts JsonLogic only.** Dataview DQL was removed by Local REST API 4.0 and always failed; `queryType: "dataview"` is now rejected.
+- **PATCH no longer creates missing targets by default.** Pass `createTargetIfMissing: true` to create a heading or frontmatter key that does not exist.
+- **Install the plugin and the server from the same commit.** Write tools ask the plugin for its protected folders and refuse to write if the plugin does not answer.
+
+### Added
+
+- Built-in semantic search. Notes are split into heading sections and embedded with Cohere (`embed-v5.0-fast` by default) or any OpenAI-compatible `/embeddings` API. The index is stored in the vault and updated incrementally as notes change; sections whose text has not changed keep their vectors.
+- Semantic search returns at most 2 sections per note and cuts each result to 300 characters by default (`Max characters per search result` in settings, or `filter.maxTextChars` per request). Results report the index state, `truncated` and `fullChars`.
+- The settings screen shows when the index was last fully built and when it was last updated incrementally.
+- PATCH tools resolve a partial heading path (for example just the leaf heading) to the full path using the document map. Ambiguous or missing headings return the candidates instead of writing. Successful responses say which heading was matched.
+- PATCH tools accept a heading path as an array, `operation: "delete"`, `scope`, `within`, `createTargetIfMissing` and `rejectIfContentPreexists`.
+- `list_vault_files` returns `{ count, files }`.
+- Environment variables for the MCP server: `OBSIDIAN_PORT`, `OBSIDIAN_REQUEST_TIMEOUT_MS`, `OBSIDIAN_MCP_LOG_LEVEL` and `OBSIDIAN_MCP_FETCH_ALLOW_PRIVATE`.
+
+### Fixed
+
+- Files in subfolders (`folder/note.md`) could not be read or written, because the whole path was URL-encoded and `/` became `%2F`.
+- PATCH always failed with Local REST API 5.x, and non-ASCII headings could not be targeted.
+- PATCH to a heading given without its parent headings silently created a new heading at the end of the note.
+- Failed tool calls only showed `Tool execution failed`. They now return the reason (file not found, authentication failed, cannot reach Obsidian, timeout, ...) and the request that was sent, with the API key masked.
+- `format: "json"` failed for notes whose frontmatter had lists, numbers or other non-string values.
+- Only the first Templater tag in a note was parsed for prompt arguments.
+- MCP prompts lost everything before a `---` horizontal rule.
+- The `fetch` tool reported more content after the last page, so a model could keep paging past the end.
+- Tool descriptions now match what the tools do (for example, `create_vault_file` and `update_active_file` replace the whole file).
+- The settings screen did not report a missing Local REST API key.
+- Production builds of the plugin were compiled in Svelte's development mode.
+
+### Security
+
+These changes keep tool calls away from anything outside the vault and from code execution, even when the model follows instructions hidden in a web page or a note (prompt injection).
+
+- Vault paths with `.` or `..` segments, folders starting with a dot (`.obsidian`, `.git`, ...), `\`, `:` or Windows 8.3 short names are rejected before any request is sent. Before this, `../commands/<id>` reached Local REST API's command endpoint.
+- `execute_template` only runs files in Templater's template folder or `Prompts/`, and checks where the output is saved. The MCP server cannot write to the template folder, Templater's user scripts folder or `Prompts/`.
+- The `fetch` tool only reads public http(s) addresses and checks every redirect. It no longer reads `file://` URLs, localhost or LAN addresses. Responses are capped at 5 MB with a 30-second timeout.
+- Certificate checks are skipped only for requests to Local REST API instead of for the whole process.
+- Logs default to INFO and never contain note content or tool arguments. Earlier builds logged every tool result.
+- The plugin runs the server's `--version` without a shell and opens folders with Electron's `shell.openPath`.
+- The settings screen warns when the embedding API URL is plain http to another machine.
+- CI and release workflows pin actions to commit SHAs and run tests before publishing. CI fails on any `bun audit` finding.
+
+### Removed
+
+- `packages/test-site`, the unused `zod` dependency and the stale Svelte patch.
+
+### Dependencies
+
+- MCP SDK 1.32, arktype 2.2, Svelte 5.57, `obsidian-local-rest-api` 5.3 (types only), ESLint 10 with typescript-eslint 8, archiver 8, and type checking with TypeScript 7.
