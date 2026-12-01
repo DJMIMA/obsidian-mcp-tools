@@ -7,10 +7,10 @@ on:
     paths-ignore:
       - "**/*.md"
       - "docs/**"
+  # PR では paths-ignore を使わない。ワークフローごと走らないと、ruleset が必須にしている
+  # linux / windows のチェックが報告されず、ドキュメントだけの PR が永遠にマージできない。
+  # 代わりに changes ジョブで判定し、各ジョブを if で飛ばす（if で飛んだジョブは成功扱い）
   pull_request:
-    paths-ignore:
-      - "**/*.md"
-      - "docs/**"
   workflow_dispatch:
 
 concurrency:
@@ -24,9 +24,36 @@ permissions:
 # Bun も版を固定する。上げるときは release.yml と揃える。
 
 jobs:
+  # .md と docs/ 以外の変更があるか。push（main）は上の paths-ignore で絞っているので常に true
+  changes:
+    runs-on: ubuntu-latest
+    permissions:
+      pull-requests: read
+    outputs:
+      code: ${{ steps.filter.outputs.code }}
+    steps:
+      - id: filter
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          if [ -z "$PR" ]; then
+            echo "code=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          files=$(gh api --paginate "repos/$GITHUB_REPOSITORY/pulls/$PR/files" --jq '.[].filename')
+          echo "$files"
+          if grep -qvE '(\.md$|^docs/)' <<< "$files"; then
+            echo "code=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "code=false" >> "$GITHUB_OUTPUT"
+          fi
+
   # 依存の脆弱性。1 件でもあれば失敗させる。型チェックやテストの結果が隠れないよう別ジョブにしている。
   # bun audit は bun.lock だけを見るので bun install は要らない
   audit:
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -70,6 +97,8 @@ jobs:
 
   # 型チェック・lint・テスト・プラグインのビルドと、Linux 向けサーバのビルドを確かめる
   linux:
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -112,6 +141,8 @@ jobs:
 
   # 実際に使う Windows バイナリを作り、テストも Windows 上で回す
   windows:
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     runs-on: windows-latest
     defaults:
       run:
