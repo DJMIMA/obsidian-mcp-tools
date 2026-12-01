@@ -6,6 +6,7 @@ import { registerLocalRestApiTools } from "../local-rest-api";
 import { setupObsidianPrompts } from "../prompts";
 import { registerSemanticSearchTools } from "../semantic-search";
 import { registerTemplaterTools } from "../templates";
+import { getVersion } from "../version";
 import {
   CallToolRequestSchema,
   ListToolsRequestSchema,
@@ -19,7 +20,7 @@ export class ObsidianMcpServer {
     this.server = new Server(
       {
         name: "obsidian-mcp-tools",
-        version: "0.1.0",
+        version: getVersion(),
       },
       {
         capabilities: {

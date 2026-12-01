@@ -1,10 +1,10 @@
 {
   "id": "mcp-tools",
   "name": "MCP Tools",
-  "version": "0.2.33",
+  "version": "0.3.0",
   "minAppVersion": "1.11.4",
   "description": "Securely connect Claude Desktop to your vault with semantic search, templates, and file management capabilities.",
-  "author": "Jack Steam",
+  "author": "Jack Steam, DJ MIMA",
   "authorUrl": "https://github.com/jacksteamdev",
   "fundingUrl": "https://github.com/sponsors/jacksteamdev",
   "isDesktopOnly": true
