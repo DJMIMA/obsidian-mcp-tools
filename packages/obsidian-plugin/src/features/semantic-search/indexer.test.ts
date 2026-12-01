@@ -90,6 +90,7 @@ function setup(
     reject?: (text: string) => EmbeddingError | null;
     excludeFolders?: string[];
     initial?: { state: IndexState; reason?: string };
+    updatedAt?: number | null;
   } = {},
 ) {
   const vault = new FakeVault();
@@ -100,6 +101,7 @@ function setup(
   const buildStates: BuildState[] = [];
   const notices: string[] = [];
   let changes = 0;
+  const clock = { now: 1_000 };
   const indexer = new Indexer({
     vault,
     provider,
@@ -108,6 +110,8 @@ function setup(
     maxChunkChars: 4000,
     initial: options.initial ?? { state: "empty" },
     tokens: { lastBuild: 0, total: 0 },
+    updatedAt: options.updatedAt,
+    now: () => clock.now,
     sleep: async (ms) => {
       sleeps.push(ms);
     },
@@ -119,7 +123,7 @@ function setup(
     notify: (message) => notices.push(message),
     log: () => {},
   });
-  return { vault, provider, store, scheduler, sleeps, buildStates, notices, indexer, changes: () => changes };
+  return { vault, provider, store, scheduler, sleeps, buildStates, notices, indexer, clock, changes: () => changes };
 }
 
 describe("Indexer.build", () => {
@@ -374,6 +378,52 @@ describe("Indexer control", () => {
     expect(t.store.stats().notes).toBe(1);
     expect(t.buildStates).toEqual([]);
     expect(t.indexer.status().state).toBe("ready");
+  });
+});
+
+describe("Indexer.updatedAt", () => {
+  test("a full build does not set it; an incremental edit does", async () => {
+    const t = setup();
+    t.vault.set("a.md", "# A\na");
+    await t.indexer.build();
+    expect(t.indexer.status().updatedAt).toBeNull();
+    t.clock.now = 2_000;
+    t.vault.set("a.md", "# A\nb");
+    t.indexer.noteChanged("a.md");
+    await t.indexer.flush();
+    expect(t.indexer.status().updatedAt).toBe(2_000);
+  });
+
+  test("a change event with the same content does not set it", async () => {
+    const t = setup();
+    t.vault.set("a.md", "# A\na");
+    await t.indexer.build();
+    t.vault.set("a.md", "# A\na");
+    t.indexer.noteChanged("a.md");
+    await t.indexer.flush();
+    expect(t.provider.calls).toHaveLength(1);
+    expect(t.indexer.status().updatedAt).toBeNull();
+  });
+
+  test("a deletion sets it", async () => {
+    const t = setup();
+    t.vault.set("a.md", "# A\na");
+    await t.indexer.build();
+    t.clock.now = 3_000;
+    t.vault.delete("a.md");
+    t.indexer.noteDeleted("a.md");
+    await t.indexer.flush();
+    expect(t.indexer.status().updatedAt).toBe(3_000);
+  });
+
+  test("the restored value survives a startupSync with nothing to do, and moves when it embeds", async () => {
+    const t = setup({ initial: { state: "ready" }, updatedAt: 500 });
+    await t.indexer.startupSync();
+    expect(t.indexer.status().updatedAt).toBe(500);
+    t.clock.now = 4_000;
+    t.vault.set("a.md", "# A\na");
+    await t.indexer.startupSync();
+    expect(t.indexer.status().updatedAt).toBe(4_000);
   });
 });
 

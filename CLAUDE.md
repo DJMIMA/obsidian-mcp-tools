@@ -152,6 +152,7 @@ Bun workspace のモノレポ（`packages/mcp-server` / `obsidian-plugin` / `sha
 - プロバイダは Cohere（`embed-v5.0-fast` 既定、`input_type` で検索語と文書を区別）と OpenAI 互換 `/embeddings`（前置き文字列で区別）。API キーは Obsidian の `SecretStorage` に置き、`data.json` には ID だけを書く。MCP サーバにはキーを渡さない。
 - モデルの識別子（プロバイダ・モデル・次元・前置き・節の上限・`CHUNKER_VERSION`）が変わったら索引を捨てて作り直す。分割規則を変えたら `chunker.ts` の `CHUNKER_VERSION` を上げる。
 - 最初の索引作りは設定画面のボタンを押したときだけ始まる（vault 全体をクラウドに送るので）。以後は `metadataCache` の `changed` と vault の `delete` / `rename` を 10 秒まとめて差分更新し、送る文字列のハッシュが同じ節は前のベクトルを使い回す。
+- 設定画面の "Last full build" は全体構築（初回・Rebuild）の完了時刻（manifest の `completedAt`）で、差分更新では変わらない。以前は "Last completed" という表示で、10/3 のまま動かないため差分更新が止まっているように見えた（2026-12-01）。差分更新の時刻は "Last update"（manifest の `updatedAt`、`Indexer.markUpdated`）で、全体構築中以外にノートを埋め込み直した・索引から外した・失敗として記録したときに更新する。中身が同じ保存（`touch`）では変わらない。`updatedAt` の無い古い manifest では、次に差分更新が起きるまで表示されない。
 - 失敗: 401/403 は停止して Notice、429/5xx/通信エラーは 2・8・30 秒で再試行してから停止し 5 分後に再開、400 はノート単位に送り直して原因のノートだけ「失敗」として記録する（更新されるまで再送しない）。
 - `/search/smart` は未設定・空なら 503、検索語の埋め込み失敗は 502（本文 `{ message }`）。応答に `index`（状態）が付き、MCP ツールは `ready` 以外なら先頭に警告を 1 行付ける。`limit` は 1〜50 の整数、既定 20。1 ノートから返す節は `maxPerNote`（既定 2）まで。上限なしだと長いノートの節が上位 20 件の 17 件を占めるなどして、ほかの関連ノートが押し出されていた（2026-10-03 の評価。偏りの大きかった 3 語で判定し直すと、上位 20 件の関連ノート数の平均は上限なし 3.0 件、上限 2 で 8.7 件、Smart Connections 6.7 件）。
 - 応答の `text` は既定で 300 字に切る（初めは 500 字だったが、実 vault の 200 節の測定で 500 字だと本文の 69% が残るだけだったため 300 字にした。中央値 163 字、p90 753 字）（2026-10-05）。見出しの少ない OneNote 由来のノートは 1 節が全文（約 6,000 字）になり、論文の `# Related` 節も約 3,000 字で、`limit: 20` の 1 回の検索がサブエージェントで大量のトークンを使っていた。設定は `resultMaxChars`（設定画面 "Max characters per search result"、0 で全文）。索引の識別子に入らないので変更しても再構築しない。リクエストの `filter.maxTextChars`（0〜20000、0 は全文）が設定より優先される。切った結果には `truncated: true` と節全体の長さ `fullChars` が付き、本文末尾は `…`。切る処理は `searchHandler.ts` の `truncateText`（サロゲートペアを割らない）。全文が要るときは `get_vault_file` か `maxTextChars` で取り直す。
@@ -258,7 +259,7 @@ cd packages/mcp-server && bun test
 
 ### CI（`.github/workflows/ci.yml`）
 
-`main` への push、PR、手動実行（`workflow_dispatch`）で走る。`.md` と `docs/` だけの変更では走らない。Bun は `release.yml` と同じく `1.4.4` に固定。action はタグではなくコミット SHA で固定し（タグは付け替えられるため。行末のコメントが版）、Dependabot が SHA ごと更新する。`actions/checkout` は `persist-credentials: false`（後続のステップに `GITHUB_TOKEN` を残さない）。3 ジョブ：
+`main` への push、PR、手動実行（`workflow_dispatch`）で走る。`.md` と `docs/` だけの変更では、push は `paths-ignore` でワークフローごと走らず、PR は `changes` ジョブ（PR の変更ファイルを `gh api` で見る）が判定して `audit` / `linux` / `windows` を `if` で skip する。`main` の ruleset「require CI」が `linux` と `windows` を必須チェックにしているので、PR でワークフローごと止めるとチェックが報告されず、ドキュメントだけの PR が「Expected — Waiting for status」のままマージできなかった（2026-12-01、PR #33）。`if` で skip したジョブは必須チェックを満たす。Bun は `release.yml` と同じく `1.4.4` に固定。action はタグではなくコミット SHA で固定し（タグは付け替えられるため。行末のコメントが版）、Dependabot が SHA ごと更新する。`actions/checkout` は `persist-credentials: false`（後続のステップに `GITHUB_TOKEN` を残さない）。3 ジョブ：
 
 - `audit`（ubuntu）: `bun audit` を回し、1 件でもあれば `::error::` を出して失敗する（2026-10-27 に報告だけから切り替えた）。全文はジョブの Summary に出る。新しい advisory で落ちても型チェックやテストの結果が見えるよう、別ジョブにしてある。`bun audit` は `bun.lock` だけを読むので `bun install` はしない。advisory は時間とともに増えるので、コードを変えていない PR（Dependabot など）でもこのジョブだけ落ちることがある。
 - `linux`（ubuntu）: `bun install --frozen-lockfile` → `bun run check` → `bun run lint` → 両パッケージの `bun test` → プラグインのビルド → `build:linux` して `--version` がルート `package.json` の版と一致するか確認。
