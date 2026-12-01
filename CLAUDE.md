@@ -259,7 +259,7 @@ cd packages/mcp-server && bun test
 
 ### CI（`.github/workflows/ci.yml`）
 
-`main` への push、PR、手動実行（`workflow_dispatch`）で走る。`.md` と `docs/` だけの変更では走らない。Bun は `release.yml` と同じく `1.4.4` に固定。action はタグではなくコミット SHA で固定し（タグは付け替えられるため。行末のコメントが版）、Dependabot が SHA ごと更新する。`actions/checkout` は `persist-credentials: false`（後続のステップに `GITHUB_TOKEN` を残さない）。3 ジョブ：
+`main` への push、PR、手動実行（`workflow_dispatch`）で走る。`.md` と `docs/` だけの変更では、push は `paths-ignore` でワークフローごと走らず、PR は `changes` ジョブ（PR の変更ファイルを `gh api` で見る）が判定して `audit` / `linux` / `windows` を `if` で skip する。`main` の ruleset「require CI」が `linux` と `windows` を必須チェックにしているので、PR でワークフローごと止めるとチェックが報告されず、ドキュメントだけの PR が「Expected — Waiting for status」のままマージできなかった（2026-12-01、PR #33）。`if` で skip したジョブは必須チェックを満たす。Bun は `release.yml` と同じく `1.4.4` に固定。action はタグではなくコミット SHA で固定し（タグは付け替えられるため。行末のコメントが版）、Dependabot が SHA ごと更新する。`actions/checkout` は `persist-credentials: false`（後続のステップに `GITHUB_TOKEN` を残さない）。3 ジョブ：
 
 - `audit`（ubuntu）: `bun audit` を回し、1 件でもあれば `::error::` を出して失敗する（2026-10-27 に報告だけから切り替えた）。全文はジョブの Summary に出る。新しい advisory で落ちても型チェックやテストの結果が見えるよう、別ジョブにしてある。`bun audit` は `bun.lock` だけを読むので `bun install` はしない。advisory は時間とともに増えるので、コードを変えていない PR（Dependabot など）でもこのジョブだけ落ちることがある。
 - `linux`（ubuntu）: `bun install --frozen-lockfile` → `bun run check` → `bun run lint` → 両パッケージの `bun test` → プラグインのビルド → `build:linux` して `--version` がルート `package.json` の版と一致するか確認。
