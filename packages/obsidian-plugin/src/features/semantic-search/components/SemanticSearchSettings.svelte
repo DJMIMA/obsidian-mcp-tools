@@ -231,7 +231,8 @@
     {#if status.model}<div>Model: {status.model}</div>{/if}
     <div>Notes: {fmt(status.indexedNotes)} / {fmt(status.totalNotes)} · Sections: {fmt(status.chunks)}</div>
     <div>Tokens: {fmt(status.tokens.lastBuild)} in the last build · {fmt(status.tokens.total)} in total</div>
-    {#if status.completedAt}<div>Last completed: {new Date(status.completedAt).toLocaleString()}</div>{/if}
+    {#if status.completedAt}<div>Last full build: {new Date(status.completedAt).toLocaleString()}</div>{/if}
+    {#if status.updatedAt}<div>Last update: {new Date(status.updatedAt).toLocaleString()}</div>{/if}
     {#if status.failedNotes > 0}
       <details>
         <summary>{status.failedNotes} notes failed</summary>

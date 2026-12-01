@@ -51,6 +51,7 @@ export interface FeatureStatus {
   totalNotes: number;
   tokens: TokenCounts;
   completedAt: number | null;
+  updatedAt: number | null;
   failures: { path: string; error: string }[];
   hasIndex: boolean;
 }
@@ -168,6 +169,7 @@ export class SemanticSearchFeature {
       totalNotes: this.vault.listMarkdownFiles().filter((f) => !isExcluded(f.path, this.settings.excludeFolders)).length,
       tokens: indexer?.tokens ?? { lastBuild: 0, total: 0 },
       completedAt: this.manifest?.completedAt ?? null,
+      updatedAt: indexer?.updatedAt ?? null,
       failures: this.store?.failures() ?? [],
       hasIndex: this.manifest !== null,
     };
@@ -275,6 +277,7 @@ export class SemanticSearchFeature {
       maxChunkChars: this.settings.maxChunkChars,
       initial: initialState(manifest),
       tokens: manifest?.tokens ?? { lastBuild: 0, total: 0 },
+      updatedAt: manifest?.updatedAt ?? null,
       sleep: (ms) => new Promise((resolve) => window.setTimeout(resolve, ms)),
       schedule: (fn, ms) => {
         const id = window.setTimeout(fn, ms);
@@ -326,7 +329,9 @@ export class SemanticSearchFeature {
     const manifest = this.manifest;
     const indexer = this.indexer;
     if (!store || !manifest || !indexer) return this.saving;
-    manifest.tokens = indexer.status().tokens;
+    const status = indexer.status();
+    manifest.tokens = status.tokens;
+    manifest.updatedAt = status.updatedAt;
     this.saving = this.saving
       .then(() => saveIndex(this.files, this.dir, store, manifest))
       .catch((error) => logger.error("Semantic index save failed", { error: String(error) }));
