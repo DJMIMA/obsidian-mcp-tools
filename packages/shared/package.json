@@ -9,7 +9,7 @@
     "check": "tsc --noEmit"
   },
   "dependencies": {
-    "arktype": "^3.0.2"
+    "arktype": "^3.0.4"
   },
   "devDependencies": {
     "@types/bun": "latest",
