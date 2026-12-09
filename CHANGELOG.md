@@ -4,6 +4,20 @@ Changes in this fork of [jacksteamdev/obsidian-mcp-tools](https://github.com/jac
 
 The reasoning behind each change, and how it was verified, is in [CLAUDE.md](CLAUDE.md) (in Japanese).
 
+## 0.3.1 - 2026-12-09
+
+Dependency updates only. No tools, arguments or settings changed.
+
+### Changed
+
+- Error messages for invalid tool arguments no longer repeat the value that was sent. `filter.limit must be an integer from 1 to 50 (was 51)` now reads `filter.limit must be an integer from 1 to 50 (default 20), the maximum number of results to return`; the field and the allowed range are still named. This comes from arktype 3.
+- Tool input schemas in `tools/list` are written more compactly (a union of literals is one `enum`, and a description is given once rather than on each branch). The tools, their arguments and their descriptions are unchanged.
+- The plugin's `main.js` is larger, about 0.70 MB instead of 0.48 MB, because arktype 3 is bundled as a few large prebuilt chunks.
+
+### Dependencies
+
+- arktype 3.0, Svelte 5.60, svelte-preprocess 6.0.6, `obsidian` 1.16 (types only), ESLint 10.16, Prettier 3.10.2, minimatch 11.0.12 (development only, for `bun audit`), and `softprops/action-gh-release` 3.0.5 in the release workflow.
+
 ## 0.3.0 - 2026-12-01
 
 The first release of this fork. It changes how the MCP server is installed and needs newer versions of Obsidian and Local REST API, so read "Breaking changes" before upgrading.
