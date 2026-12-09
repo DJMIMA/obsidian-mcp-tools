@@ -21,7 +21,7 @@
 	},
 	"dependencies": {
 		"@types/fs-extra": "^11.0.4",
-		"arktype": "^2.2.10",
+		"arktype": "^3.0.2",
 		"fs-extra": "^11.4.1",
 		"obsidian-local-rest-api": "^5.3.0",
 		"radash": "^12.1.1",

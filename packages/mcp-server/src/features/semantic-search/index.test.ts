@@ -14,7 +14,8 @@ beforeEach(() => {
 });
 
 describe("search_vault_smart arguments", () => {
-  // arktype words the error as "must be <description> (was <value>)", so the range and the value both reach the caller.
+  // arktype words the error as "must be <description>", so the allowed range reaches the caller.
+  // Since arktype 3 the message no longer repeats the value that was sent ("(was 51)").
   for (const limit of [0, 51, 2.5]) {
     test(`limit ${limit} comes back as an error result that says why`, async () => {
       const result = await tools.dispatch(
@@ -23,8 +24,7 @@ describe("search_vault_smart arguments", () => {
       );
       expect(result.isError).toBe(true);
       const text = JSON.stringify(result.content);
-      expect(text).toContain("limit must be an integer from 1 to 50");
-      expect(text).toContain(`(was ${limit})`);
+      expect(text).toContain("arguments.filter.limit must be an integer from 1 to 50");
     });
   }
 

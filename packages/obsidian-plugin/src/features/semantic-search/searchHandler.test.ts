@@ -96,8 +96,8 @@ describe("handleSearch", () => {
     expect(badJson.status).toBe(400);
     const badLimit = await handleSearch(JSON.stringify({ query: "x", filter: { limit: 51 } }), d);
     expect(badLimit.status).toBe(400);
-    expect(JSON.stringify(badLimit.body)).toContain("an integer from 1 to 50");
-    expect(JSON.stringify(badLimit.body)).toContain("(was 51)");
+    // Since arktype 3 the message names the field and the range but not the value sent.
+    expect(JSON.stringify(badLimit.body)).toContain("filter.limit must be an integer from 1 to 50");
     const badCap = await handleSearch(JSON.stringify({ query: "x", filter: { maxPerNote: 0 } }), d);
     expect(badCap.status).toBe(400);
     expect(JSON.stringify(badCap.body)).toContain("maxPerNote");
