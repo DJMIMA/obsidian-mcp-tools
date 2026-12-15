@@ -69,21 +69,21 @@ describe("IndexStore", () => {
       textHash: breadcrumbs,
       vector: Float32Array.from(vector),
     });
-    store.putNote("Articles/paper.md", stat, [
-      section("paper > 3 Related", [1, 0]),
-      section("paper > 3 Related > Older", [1, 0.01]),
-      section("paper > 1 Notes > 結果", [1, 0.3]),
+    store.putNote("Notes/paper.md", stat, [
+      section("paper > See also", [1, 0]),
+      section("paper > See also > Older", [1, 0.01]),
+      section("paper > Notes > Results", [1, 0.3]),
     ]);
-    store.putNote("What I learned/memo.md", stat, [section("memo > IEC-HS", [1, 0.2])]);
+    store.putNote("Notes/memo.md", stat, [section("memo > Topic", [1, 0.2])]);
     const query = Float32Array.from([1, 0]);
     // Without the filter, the list section is the note's one slot and its main section is lost.
     expect(store.search(query, { limit: 3, maxPerNote: 1 }).map((h) => h.breadcrumbs)).toEqual([
-      "paper > 3 Related",
-      "memo > IEC-HS",
+      "paper > See also",
+      "memo > Topic",
     ]);
     expect(
-      store.search(query, { limit: 3, maxPerNote: 1, excludeHeadings: ["3 related"] }).map((h) => h.breadcrumbs),
-    ).toEqual(["memo > IEC-HS", "paper > 1 Notes > 結果"]);
+      store.search(query, { limit: 3, maxPerNote: 1, excludeHeadings: ["see also"] }).map((h) => h.breadcrumbs),
+    ).toEqual(["memo > Topic", "paper > Notes > Results"]);
   });
 
   test("takes its dimension from the first vector when it starts at 0, then rejects other sizes", () => {
@@ -118,27 +118,27 @@ describe("IndexStore", () => {
 });
 
 describe("headingExcluded", () => {
-  const patterns = headingPatterns([" 3 Related ", "", "references"]);
+  const patterns = headingPatterns([" See also ", "", "references"]);
 
   test("normalizes patterns: trimmed, lowercased, blanks dropped", () => {
-    expect(patterns).toEqual(["3 related", "references"]);
+    expect(patterns).toEqual(["see also", "references"]);
     expect(headingPatterns(undefined)).toEqual([]);
   });
 
   test("matches the section's heading or a heading above it, by prefix and ignoring case", () => {
-    expect(headingExcluded("a/paper.md", "paper > 3 Related", patterns)).toBe(true);
-    expect(headingExcluded("a/paper.md", "paper > 3 Related works", patterns)).toBe(true);
-    expect(headingExcluded("a/paper.md", "paper > 3 Related > Older papers", patterns)).toBe(true);
+    expect(headingExcluded("a/paper.md", "paper > See also", patterns)).toBe(true);
+    expect(headingExcluded("a/paper.md", "paper > See also elsewhere", patterns)).toBe(true);
+    expect(headingExcluded("a/paper.md", "paper > See also > Older notes", patterns)).toBe(true);
     expect(headingExcluded("a/paper.md", "paper > Notes > References", patterns)).toBe(true);
-    expect(headingExcluded("a/paper.md", "paper > 1 Notes > 結果", patterns)).toBe(false);
+    expect(headingExcluded("a/paper.md", "paper > Notes > Results", patterns)).toBe(false);
     // A prefix, not a substring.
     expect(headingExcluded("a/paper.md", "paper > Unrelated findings", headingPatterns(["related"]))).toBe(false);
   });
 
   test("never matches the note name or the text before the first heading", () => {
-    expect(headingExcluded("3 Related.md", "3 Related", patterns)).toBe(false);
-    expect(headingExcluded("3 Related.md", "3 Related > Summary", patterns)).toBe(false);
-    expect(headingExcluded("a/paper.md", "paper > 3 Related", [])).toBe(false);
+    expect(headingExcluded("See also.md", "See also", patterns)).toBe(false);
+    expect(headingExcluded("See also.md", "See also > Summary", patterns)).toBe(false);
+    expect(headingExcluded("a/paper.md", "paper > See also", [])).toBe(false);
   });
 });
 

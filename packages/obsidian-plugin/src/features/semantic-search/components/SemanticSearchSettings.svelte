@@ -248,7 +248,7 @@
   <div class="note">Cuts the text returned to the AI; the index is not rebuilt. A search call can override it with filter.maxTextChars.</div>
   <div class="row column">
     <label for="ss-exclude-headings">Excluded headings: one per line; sections under a heading that starts with it (case-insensitive) are left out of search results</label>
-    <textarea id="ss-exclude-headings" rows="3" placeholder="3 Related" bind:value={excludeHeadingsText}></textarea>
+    <textarea id="ss-exclude-headings" rows="3" placeholder="See also" bind:value={excludeHeadingsText}></textarea>
   </div>
   <div class="note">For sections that list links to other notes, which match almost any query. Applied when searching; the index is not rebuilt. A search call can add more with filter.excludeHeadings.</div>
 

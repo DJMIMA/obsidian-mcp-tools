@@ -28,7 +28,7 @@ The full history and the reasoning behind each change are in [CLAUDE.md](CLAUDE.
 
 - **Semantic search now uses its own embedding index** instead of Smart Connections. It embeds each heading section with Cohere (e.g. `embed-v5.0-fast`) or any OpenAI-compatible `/embeddings` API. The index lives in the vault (`.obsidian/plugins/mcp-tools/semantic-index/`) and is updated incrementally when notes change. API keys are kept in Obsidian's SecretStorage.
 - Search results are capped per note (2 sections by default) and in length (300 characters by default), so a single `search_vault_smart` call does not use a huge number of tokens.
-- Sections under headings you list (for example a paper note's `3 Related`, a list of links that loosely matches almost any query) can be left out of search results, in the settings or per search with `filter.excludeHeadings`.
+- Sections under headings you list (for example a "See also" or "References" section, a list of links that loosely matches almost any query) can be left out of search results, in the settings or per search with `filter.excludeHeadings`.
 - Queries can be embedded with a different model from the index. Cohere's Embed 5 Pro and Fast share one embedding space, so you can index with `embed-v5.0-pro` and search with `embed-v5.0-fast`.
 - Results can be reranked with Cohere Rerank (`rerank-v5.0-fast` by default; off unless you turn it on). If reranking fails, results come back in vector order with the reason.
 - `patch_vault_file` / `patch_active_file` resolve a partial heading (for example, just the leaf heading) to its full path. If several headings match, or none does, nothing is written and the candidates are returned.
@@ -127,7 +127,7 @@ Changing the provider, Model, dimension or section size rebuilds the index. Thes
 |---|---|
 | Query model | A model for queries that shares the index model's embedding space, e.g. Model `embed-v5.0-pro` with Query model `embed-v5.0-fast` |
 | Max characters per search result | Length of each result's text (300 by default; 0 for whole sections) |
-| Excluded headings | Headings whose sections are left out of results (prefix match, ignoring case), e.g. `3 Related` |
+| Excluded headings | Headings whose sections are left out of results (prefix match, ignoring case), e.g. `See also`, `References` |
 | Rerank | Reorders the best sections (50 by default) with a Cohere rerank model. Each search costs one rerank call and takes longer |
 
 "Test connection" checks the index model, the query model and the reranker with your keys.
