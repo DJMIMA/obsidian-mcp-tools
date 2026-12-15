@@ -28,6 +28,9 @@ The full history and the reasoning behind each change are in [CLAUDE.md](CLAUDE.
 
 - **Semantic search now uses its own embedding index** instead of Smart Connections. It embeds each heading section with Cohere (e.g. `embed-v5.0-fast`) or any OpenAI-compatible `/embeddings` API. The index lives in the vault (`.obsidian/plugins/mcp-tools/semantic-index/`) and is updated incrementally when notes change. API keys are kept in Obsidian's SecretStorage.
 - Search results are capped per note (2 sections by default) and in length (300 characters by default), so a single `search_vault_smart` call does not use a huge number of tokens.
+- Sections under headings you list (for example a paper note's `3 Related`, a list of links that loosely matches almost any query) can be left out of search results, in the settings or per search with `filter.excludeHeadings`.
+- Queries can be embedded with a different model from the index. Cohere's Embed 5 Pro and Fast share one embedding space, so you can index with `embed-v5.0-pro` and search with `embed-v5.0-fast`.
+- Results can be reranked with Cohere Rerank (`rerank-v5.0-fast` by default; off unless you turn it on). If reranking fails, results come back in vector order with the reason.
 - `patch_vault_file` / `patch_active_file` resolve a partial heading (for example, just the leaf heading) to its full path. If several headings match, or none does, nothing is written and the candidates are returned.
 - `list_vault_files` returns `{ count, files }`.
 
@@ -57,7 +60,7 @@ These changes keep tool calls away from anything outside the vault and from code
 
 - The "Install Server" / "Update" buttons. You build the MCP server yourself and put it in place (see below).
 - `packages/test-site`, a dummy site for manual testing.
-- Dependencies are updated throughout (MCP SDK 1.32, arktype 2.2, Svelte 5, ESLint 10, type checking with TypeScript 7, and more).
+- Dependencies are updated throughout (MCP SDK 1.32, arktype 3, Svelte 5, ESLint 10, type checking with TypeScript 7, and more).
 - Requires Obsidian 1.11.4 or later (for SecretStorage) and Local REST API 5.x.
 
 ## Requirements
@@ -65,15 +68,17 @@ These changes keep tool calls away from anything outside the vault and from code
 - [Obsidian](https://obsidian.md/) 1.11.4 or later (desktop)
 - [Local REST API](https://github.com/coddingtonbear/obsidian-local-rest-api) plugin 5.x, with an API key set
 - An MCP client such as [Claude Desktop](https://claude.ai/download)
-- For semantic search: a Cohere API key, or an OpenAI-compatible embeddings API
+- For semantic search: a Cohere API key, or an OpenAI-compatible embeddings API (rerank needs a Cohere key)
 - For templates: the [Templater](https://silentvoid13.github.io/Templater/) plugin
 - To build: [Bun](https://bun.sh/) (CI uses 1.4.4)
 
 ## Installation
 
-This fork is not available from the plugin store. Build the plugin and the server **from the same commit**. If their versions differ, every write tool may be rejected.
+This fork is not available from the plugin store. Use the plugin and the server **from the same release or commit**. If their versions differ, every write tool may be rejected.
 
-### 1. Build (or use the CI artifacts)
+### 1. Download a release, or build
+
+[Releases](https://github.com/DJMIMA/obsidian-mcp-tools/releases) have `main.js`, `manifest.json` and the server binary for each platform (`mcp-server-windows.exe`, `mcp-server-macos-arm64`, ...), with build provenance attestations. Changes merged after the latest release are listed under "Unreleased" in [CHANGELOG.md](CHANGELOG.md); to get them, build from `main`:
 
 ```bash
 bun install
@@ -81,7 +86,7 @@ cd packages/obsidian-plugin && bun run build      # writes main.js to the reposi
 cd ../mcp-server && bun run build:windows         # writes dist/mcp-server-windows.exe
 ```
 
-To skip building, download the `mcp-tools-windows-<sha>` artifact from the `windows` job in [Actions](https://github.com/DJMIMA/obsidian-mcp-tools/actions/workflows/ci.yml). It contains `main.js`, `manifest.json` and `mcp-server-windows.exe`, and is kept for 14 days.
+For a recent commit without building it yourself, download the `mcp-tools-windows-<sha>` artifact from the `windows` job in [Actions](https://github.com/DJMIMA/obsidian-mcp-tools/actions/workflows/ci.yml). It contains `main.js`, `manifest.json` and `mcp-server-windows.exe`, and is kept for 14 days.
 
 ### 2. Put the files in your vault
 
@@ -115,6 +120,17 @@ Then restart Claude Desktop.
 ### 4. Build the semantic search index (optional)
 
 In the plugin settings, choose an embedding provider, enter its API key, and click the button to build the index. Building sends the whole vault to the embedding API, so nothing is sent until you click it. After that, the index is updated automatically as notes change.
+
+Changing the provider, Model, dimension or section size rebuilds the index. These settings apply when searching and do not rebuild it:
+
+| Setting | Use |
+|---|---|
+| Query model | A model for queries that shares the index model's embedding space, e.g. Model `embed-v5.0-pro` with Query model `embed-v5.0-fast` |
+| Max characters per search result | Length of each result's text (300 by default; 0 for whole sections) |
+| Excluded headings | Headings whose sections are left out of results (prefix match, ignoring case), e.g. `3 Related` |
+| Rerank | Reorders the best sections (50 by default) with a Cohere rerank model. Each search costs one rerank call and takes longer |
+
+"Test connection" checks the index model, the query model and the reranker with your keys.
 
 ## MCP server environment variables
 

@@ -28,6 +28,9 @@ Claude Desktop などの MCP クライアントから、[Model Context Protocol]
 
 - **意味検索を自前の埋め込み索引に置き換えた**。Smart Connections には依存しません。Cohere（`embed-v5.0-fast` など）か OpenAI 互換の `/embeddings` API を使い、見出しごとの節を埋め込みます。索引は vault 内（`.obsidian/plugins/mcp-tools/semantic-index/`）に置き、ノートの変更を検知して差分更新します。API キーは Obsidian の SecretStorage に保存します。
 - 検索結果は 1 ノートあたりの件数（既定 2 節）と本文の長さ（既定 300 字）を制限し、`search_vault_smart` の 1 回の呼び出しが大量のトークンを使わないようにした。
+- 指定した見出しの下の節（論文ノートの `3 Related` のような、どの検索語にもそこそこ似てしまうリンクの一覧など）を検索結果から外せる。設定画面か、検索ごとに `filter.excludeHeadings` で指定する。
+- 検索語を索引とは別のモデルで埋め込める。Cohere の Embed 5 は Pro と Fast が同じ埋め込み空間を共有するので、`embed-v5.0-pro` で索引を作り `embed-v5.0-fast` で検索できる。
+- 検索結果を Cohere Rerank（既定 `rerank-v5.0-fast`。有効にしたときだけ）で並べ替えられる。並べ替えに失敗したときは、理由を付けてベクトル検索の順で返す。
 - `patch_vault_file` / `patch_active_file` は、見出しの一部だけ（葉の見出しなど）を指定しても完全なパスに解決する。候補が複数あるときや見出しが無いときは、書き込まずに候補一覧を返す。
 - `list_vault_files` は `{ count, files }` を返す。
 
@@ -57,7 +60,7 @@ Web ページや受け取ったノートに仕込まれた指示（プロンプ�
 
 - 「Install Server」/「Update」ボタン。MCP サーバは自分でビルドして置く（後述）。
 - 動作確認用のダミーサイト `packages/test-site`。
-- 依存を一通り更新した（MCP SDK 1.32、arktype 2.2、Svelte 5、ESLint 10、TypeScript 7 での型チェックなど）。
+- 依存を一通り更新した（MCP SDK 1.32、arktype 3、Svelte 5、ESLint 10、TypeScript 7 での型チェックなど）。
 - Obsidian の最低バージョンは 1.11.4（SecretStorage を使うため）。Local REST API は 5.x が前提。
 
 ## 必要なもの
@@ -65,15 +68,17 @@ Web ページや受け取ったノートに仕込まれた指示（プロンプ�
 - [Obsidian](https://obsidian.md/) 1.11.4 以上（デスクトップ版）
 - [Local REST API](https://github.com/coddingtonbear/obsidian-local-rest-api) プラグイン 5.x（API キーを設定しておく）
 - [Claude Desktop](https://claude.ai/download) などの MCP クライアント
-- 意味検索を使うなら: Cohere の API キー、または OpenAI 互換の埋め込み API
+- 意味検索を使うなら: Cohere の API キー、または OpenAI 互換の埋め込み API（Rerank には Cohere のキーが要る）
 - テンプレート実行を使うなら: [Templater](https://silentvoid13.github.io/Templater/) プラグイン
 - ビルドするなら: [Bun](https://bun.sh/)（CI は 1.4.4）
 
 ## インストール
 
-ストアからは入りません。プラグインとサーバを**同じコミットから**用意してください。バージョンがずれると、書き込み系のツールがすべて拒否されることがあります。
+ストアからは入りません。プラグインとサーバを**同じリリースか同じコミットから**用意してください。バージョンがずれると、書き込み系のツールがすべて拒否されることがあります。
 
-### 1. ビルドする（または CI の成果物を使う）
+### 1. リリースを取得する、またはビルドする
+
+[Releases](https://github.com/DJMIMA/obsidian-mcp-tools/releases) に `main.js`・`manifest.json` と各プラットフォームのサーバのバイナリ（`mcp-server-windows.exe`、`mcp-server-macos-arm64` など）があり、ビルドの来歴の attestation が付いています。最新のリリースより後にマージした変更は [CHANGELOG.md](CHANGELOG.md) の "Unreleased" にあり、それを使うには `main` からビルドします。
 
 ```bash
 bun install
@@ -81,7 +86,7 @@ cd packages/obsidian-plugin && bun run build      # リポジトリ直下に mai
 cd ../mcp-server && bun run build:windows         # dist/mcp-server-windows.exe ができる
 ```
 
-ビルドしない場合は、[Actions](https://github.com/DJMIMA/obsidian-mcp-tools/actions/workflows/ci.yml) の `windows` ジョブの成果物 `mcp-tools-windows-<sha>` に `main.js`・`manifest.json`・`mcp-server-windows.exe` が入っています（14 日間保持）。
+リリース後のコミットを自分でビルドせずに使うなら、[Actions](https://github.com/DJMIMA/obsidian-mcp-tools/actions/workflows/ci.yml) の `windows` ジョブの成果物 `mcp-tools-windows-<sha>` に `main.js`・`manifest.json`・`mcp-server-windows.exe` が入っています（14 日間保持）。
 
 ### 2. vault に置く
 
@@ -115,6 +120,17 @@ Obsidian でプラグインを有効にし、設定画面の「Register in Claud
 ### 4. 意味検索の索引を作る（任意）
 
 設定画面で埋め込みのプロバイダと API キーを設定し、索引作成のボタンを押します。vault 全体を埋め込み API に送るので、ボタンを押すまでは何も送りません。以後はノートの変更に合わせて自動で差分更新されます。
+
+プロバイダ・Model・次元・節の上限を変えると索引を作り直します。次の設定は検索のときだけ効くので、変えても作り直しません。
+
+| 設定 | 用途 |
+|---|---|
+| Query model | 索引のモデルと埋め込み空間を共有する、検索語用のモデル。例: Model を `embed-v5.0-pro`、Query model を `embed-v5.0-fast` |
+| Max characters per search result | 結果 1 件の本文の長さ（既定 300 字、0 で節全体） |
+| Excluded headings | 結果から外す節の見出し（前方一致、大文字小文字を区別しない）。例: `3 Related` |
+| Rerank | ベクトル検索の上位（既定 50 節）を Cohere の rerank モデルで並べ替える。検索のたびに rerank の API を 1 回呼ぶので、その分の料金と時間がかかる |
+
+「Test connection」で、索引のモデル・検索語のモデル・rerank がそのキーで使えるかを確かめられます。
 
 ## MCP サーバの環境変数
 
