@@ -20,9 +20,9 @@
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "1.32.2",
-    "acorn": "^8.19.0",
+    "acorn": "^8.19.2",
     "acorn-walk": "^8.3.5",
-    "arktype": "3.0.4",
+    "arktype": "3.0.6",
     "radash": "^12.1.1",
     "shared": "workspace:*",
     "turndown": "^7.2.5"
