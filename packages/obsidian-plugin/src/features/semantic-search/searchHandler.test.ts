@@ -72,10 +72,10 @@ describe("handleSearch", () => {
   });
 
   test("adds the request's excludeHeadings to the plugin setting's", async () => {
-    const { deps: d, searches } = deps({ excludeHeadings: () => ["3 Related"] });
+    const { deps: d, searches } = deps({ excludeHeadings: () => ["See also"] });
     await handleSearch({ query: "x" }, d);
     await handleSearch({ query: "x", filter: { excludeHeadings: ["References"] } }, d);
-    expect(searches.map((s) => s.excludeHeadings)).toEqual([["3 Related"], ["3 Related", "References"]]);
+    expect(searches.map((s) => s.excludeHeadings)).toEqual([["See also"], ["See also", "References"]]);
   });
 
   describe("text length", () => {
@@ -162,7 +162,7 @@ describe("handleSearch", () => {
 describe("rerank", () => {
   // Vector order: a1, a2, a3 (one note), then b1, c1.
   const candidates: SearchHit[] = [
-    { path: "a.md", breadcrumbs: "a > 3 Related", text: "links", score: 0.9 },
+    { path: "a.md", breadcrumbs: "a > See also", text: "links", score: 0.9 },
     { path: "a.md", breadcrumbs: "a > Notes", text: "a notes", score: 0.8 },
     { path: "a.md", breadcrumbs: "a > Methods", text: "a methods", score: 0.7 },
     { path: "b.md", breadcrumbs: "b > Topic", text: "b topic", score: 0.6 },
@@ -231,7 +231,7 @@ describe("rerank", () => {
       results: { breadcrumbs: string; rerankScore?: number }[];
       rerank: { model: string; error?: string };
     };
-    expect(failed.results.map((r) => r.breadcrumbs)).toEqual(["a > 3 Related", "b > Topic"]);
+    expect(failed.results.map((r) => r.breadcrumbs)).toEqual(["a > See also", "b > Topic"]);
     expect(failed.results[0].rerankScore).toBeUndefined();
     expect(failed.rerank.model).toBe("rerank-v5.0-fast");
     expect(failed.rerank.error).toContain("HTTP 429");

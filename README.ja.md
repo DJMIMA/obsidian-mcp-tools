@@ -28,7 +28,7 @@ Claude Desktop などの MCP クライアントから、[Model Context Protocol]
 
 - **意味検索を自前の埋め込み索引に置き換えた**。Smart Connections には依存しません。Cohere（`embed-v5.0-fast` など）か OpenAI 互換の `/embeddings` API を使い、見出しごとの節を埋め込みます。索引は vault 内（`.obsidian/plugins/mcp-tools/semantic-index/`）に置き、ノートの変更を検知して差分更新します。API キーは Obsidian の SecretStorage に保存します。
 - 検索結果は 1 ノートあたりの件数（既定 2 節）と本文の長さ（既定 300 字）を制限し、`search_vault_smart` の 1 回の呼び出しが大量のトークンを使わないようにした。
-- 指定した見出しの下の節（論文ノートの `3 Related` のような、どの検索語にもそこそこ似てしまうリンクの一覧など）を検索結果から外せる。設定画面か、検索ごとに `filter.excludeHeadings` で指定する。
+- 指定した見出しの下の節（`See also` や `References` のような、どの検索語にもそこそこ似てしまうリンクの一覧など）を検索結果から外せる。設定画面か、検索ごとに `filter.excludeHeadings` で指定する。
 - 検索語を索引とは別のモデルで埋め込める。Cohere の Embed 5 は Pro と Fast が同じ埋め込み空間を共有するので、`embed-v5.0-pro` で索引を作り `embed-v5.0-fast` で検索できる。
 - 検索結果を Cohere Rerank（既定 `rerank-v5.0-fast`。有効にしたときだけ）で並べ替えられる。並べ替えに失敗したときは、理由を付けてベクトル検索の順で返す。
 - `patch_vault_file` / `patch_active_file` は、見出しの一部だけ（葉の見出しなど）を指定しても完全なパスに解決する。候補が複数あるときや見出しが無いときは、書き込まずに候補一覧を返す。
@@ -127,7 +127,7 @@ Obsidian でプラグインを有効にし、設定画面の「Register in Claud
 |---|---|
 | Query model | 索引のモデルと埋め込み空間を共有する、検索語用のモデル。例: Model を `embed-v5.0-pro`、Query model を `embed-v5.0-fast` |
 | Max characters per search result | 結果 1 件の本文の長さ（既定 300 字、0 で節全体） |
-| Excluded headings | 結果から外す節の見出し（前方一致、大文字小文字を区別しない）。例: `3 Related` |
+| Excluded headings | 結果から外す節の見出し（前方一致、大文字小文字を区別しない）。例: `See also`、`References` |
 | Rerank | ベクトル検索の上位（既定 50 節）を Cohere の rerank モデルで並べ替える。検索のたびに rerank の API を 1 回呼ぶので、その分の料金と時間がかかる |
 
 「Test connection」で、索引のモデル・検索語のモデル・rerank がそのキーで使えるかを確かめられます。

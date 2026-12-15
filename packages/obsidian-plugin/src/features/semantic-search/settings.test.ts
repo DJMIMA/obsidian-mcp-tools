@@ -55,12 +55,12 @@ describe("withDefaults guards numbers", () => {
 describe("excludeHeadings", () => {
   test("defaults to none and is kept from stored settings", () => {
     expect(withDefaults(undefined).excludeHeadings).toEqual([]);
-    expect(withDefaults({ excludeHeadings: ["3 Related"] } as never).excludeHeadings).toEqual(["3 Related"]);
+    expect(withDefaults({ excludeHeadings: ["See also"] } as never).excludeHeadings).toEqual(["See also"]);
   });
 
   test("does not require a rebuild, since it is applied when searching", () => {
     const b = clone(DEFAULT_SEMANTIC_SEARCH_SETTINGS);
-    b.excludeHeadings = ["3 Related"];
+    b.excludeHeadings = ["See also"];
     expect(requiresRebuild(DEFAULT_SEMANTIC_SEARCH_SETTINGS, b)).toBe(false);
   });
 });
