@@ -1,5 +1,5 @@
 import { type } from "arktype";
-import { searchIndexStatus, searchResult } from "./smart-search";
+import { searchIndexStatus, searchRerankInfo, searchResult } from "./smart-search";
 
 /**
  * Error response from the API
@@ -126,6 +126,7 @@ export const ApiSmartSearchResult = searchResult;
 export const ApiSmartSearchResponse = type({
   results: ApiSmartSearchResult.array(),
   "index?": searchIndexStatus,
+  "rerank?": searchRerankInfo,
 });
 
 /**

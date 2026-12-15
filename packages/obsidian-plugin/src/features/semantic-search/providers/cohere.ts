@@ -8,6 +8,8 @@ export interface CohereOptions {
   /** Read on every call, so a key replaced in Obsidian's keychain is used at once. */
   apiKey: () => string;
   model: string;
+  /** Model for queries; empty uses `model`. Embed 5 Pro and Fast share one embedding space, so one can index and the other search. */
+  queryModel?: string;
   dimension: number;
   http: HttpFn;
 }
@@ -29,7 +31,7 @@ export function createCohereProvider(options: CohereOptions): EmbeddingProvider 
           Accept: "application/json",
         },
         body: JSON.stringify({
-          model: options.model,
+          model: kind === "query" && options.queryModel ? options.queryModel : options.model,
           texts,
           input_type: kind === "query" ? "search_query" : "search_document",
           embedding_types: ["float"],

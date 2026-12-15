@@ -1,3 +1,4 @@
+import { noteName } from "./chunker";
 import { fnv1a32 } from "./hash";
 import { isExcluded } from "./settings";
 
@@ -43,6 +44,44 @@ export interface SearchOptions {
   maxPerNote?: number;
   folders?: string[];
   excludeFolders?: string[];
+  /** Sections under a heading starting with one of these (case-insensitive) are skipped; see headingExcluded. */
+  excludeHeadings?: string[];
+}
+
+/** The first `limit` hits in order, keeping at most `maxPerNote` from one note (no cap when omitted). */
+export function capPerNote<T extends { path: string }>(hits: readonly T[], limit: number, maxPerNote?: number): T[] {
+  const cap = maxPerNote ?? Infinity;
+  const perNote = new Map<string, number>();
+  const out: T[] = [];
+  for (const hit of hits) {
+    if (out.length >= limit) break;
+    const count = perNote.get(hit.path) ?? 0;
+    if (count >= cap) continue;
+    perNote.set(hit.path, count + 1);
+    out.push(hit);
+  }
+  return out;
+}
+
+/** Lowercased, trimmed patterns for headingExcluded; blank ones are dropped. */
+export function headingPatterns(patterns: readonly string[] | undefined): string[] {
+  return (patterns ?? []).map((p) => p.trim().toLowerCase()).filter((p) => p.length > 0);
+}
+
+/**
+ * True when the section's own heading, or a heading above it, starts with one of
+ * `patterns` (from headingPatterns). The text before the first heading is never excluded.
+ * The breadcrumbs are "note > H1 > H2"; the note name is cut off first so a pattern
+ * only matches headings.
+ */
+export function headingExcluded(path: string, breadcrumbs: string, patterns: readonly string[]): boolean {
+  if (patterns.length === 0) return false;
+  const name = noteName(path);
+  const headings = breadcrumbs.startsWith(name)
+    ? breadcrumbs.slice(name.length)
+    : breadcrumbs.slice(Math.max(0, breadcrumbs.indexOf(" > ")));
+  const lower = headings.toLowerCase();
+  return patterns.some((pattern) => lower.includes(` > ${pattern}`));
 }
 
 export function normalize(vector: Float32Array): Float32Array {
@@ -142,12 +181,14 @@ export class IndexStore {
     const q = normalize(query);
     const folders = options.folders ?? [];
     const excluded = options.excludeFolders ?? [];
+    const headings = headingPatterns(options.excludeHeadings);
     const hits: SearchHit[] = [];
     for (const shard of this.shards) {
       for (const [path, record] of shard) {
         if (folders.length > 0 && !folders.some((prefix) => path.startsWith(prefix))) continue;
         if (isExcluded(path, excluded)) continue;
         for (const chunk of record.chunks) {
+          if (headingExcluded(path, chunk.breadcrumbs, headings)) continue;
           const v = chunk.vector;
           let score = 0;
           for (let i = 0; i < v.length; i++) score += v[i] * q[i];
@@ -156,17 +197,7 @@ export class IndexStore {
       }
     }
     hits.sort((a, b) => b.score - a.score);
-    const maxPerNote = options.maxPerNote ?? Infinity;
-    const perNote = new Map<string, number>();
-    const out: SearchHit[] = [];
-    for (const hit of hits) {
-      if (out.length >= options.limit) break;
-      const count = perNote.get(hit.path) ?? 0;
-      if (count >= maxPerNote) continue;
-      perNote.set(hit.path, count + 1);
-      out.push(hit);
-    }
-    return out;
+    return capPerNote(hits, options.limit, options.maxPerNote);
   }
 
   shardEntries(i: number): [string, NoteRecord][] {

@@ -7,7 +7,11 @@ import {
   isExcluded,
   isInsecureRemoteUrl,
   modelLabel,
-  parseExcludeFolders,
+  distinctQueryModel,
+  isRerankConfigured,
+  parseLines,
+  rerankKeyId,
+  searchModelLabel,
   requiresRebuild,
   withDefaults,
   type SemanticSearchSettings,
@@ -18,7 +22,9 @@ const clone = (s: SemanticSearchSettings): SemanticSearchSettings => JSON.parse(
 describe("withDefaults", () => {
   test("fills fields missing from older data.json, including nested ones", () => {
     const s = withDefaults({ cohere: { apiKeySecretId: "cohere-key" } } as never);
-    expect(s.cohere).toEqual({ model: "embed-v5.0-fast", dimension: 1024, apiKeySecretId: "cohere-key" });
+    expect(s.cohere).toEqual({ model: "embed-v5.0-fast", queryModel: "", dimension: 1024, apiKeySecretId: "cohere-key" });
+    expect(s.openaiCompatible.queryModel).toBe("");
+    expect(s.rerank).toEqual({ enabled: false, model: "rerank-v5.0-fast", candidates: 50, apiKeySecretId: "" });
     expect(s.openaiCompatible.batchSize).toBe(64);
     expect(s.maxChunkChars).toBe(4000);
     expect(withDefaults(undefined)).toEqual(DEFAULT_SEMANTIC_SEARCH_SETTINGS);
@@ -43,6 +49,78 @@ describe("withDefaults guards numbers", () => {
     expect(withDefaults({ resultMaxChars: 800.9 } as never).resultMaxChars).toBe(800);
     expect(withDefaults({ resultMaxChars: -1 } as never).resultMaxChars).toBe(300);
     expect(withDefaults({ resultMaxChars: null } as never).resultMaxChars).toBe(300);
+  });
+});
+
+describe("excludeHeadings", () => {
+  test("defaults to none and is kept from stored settings", () => {
+    expect(withDefaults(undefined).excludeHeadings).toEqual([]);
+    expect(withDefaults({ excludeHeadings: ["3 Related"] } as never).excludeHeadings).toEqual(["3 Related"]);
+  });
+
+  test("does not require a rebuild, since it is applied when searching", () => {
+    const b = clone(DEFAULT_SEMANTIC_SEARCH_SETTINGS);
+    b.excludeHeadings = ["3 Related"];
+    expect(requiresRebuild(DEFAULT_SEMANTIC_SEARCH_SETTINGS, b)).toBe(false);
+  });
+});
+
+describe("query model", () => {
+  test("is not part of the fingerprint, so changing it needs no rebuild", () => {
+    const a = clone(DEFAULT_SEMANTIC_SEARCH_SETTINGS);
+    a.cohere.model = "embed-v5.0-pro";
+    const b = clone(a);
+    b.cohere.queryModel = "embed-v5.0-fast";
+    expect(requiresRebuild(a, b)).toBe(false);
+    const c = clone(b);
+    c.cohere.model = "embed-v5.0-fast";
+    expect(requiresRebuild(b, c)).toBe(true);
+  });
+
+  test("is shown next to the index model only when it differs", () => {
+    const s = clone(DEFAULT_SEMANTIC_SEARCH_SETTINGS);
+    s.cohere.model = "embed-v5.0-pro";
+    expect(distinctQueryModel(s)).toBeNull();
+    s.cohere.queryModel = " embed-v5.0-pro ";
+    expect(distinctQueryModel(s)).toBeNull();
+    s.cohere.queryModel = "embed-v5.0-fast";
+    expect(searchModelLabel(fingerprintOf(s), s)).toBe("cohere/embed-v5.0-pro@1024 (queries: embed-v5.0-fast)");
+    s.provider = "openai-compatible";
+    expect(distinctQueryModel(s)).toBeNull();
+  });
+});
+
+describe("rerank settings", () => {
+  test("clamps the candidate count to 1..200 and keeps the other fields", () => {
+    const r = (candidates: unknown) => withDefaults({ rerank: { enabled: true, candidates } } as never).rerank;
+    expect(r(80)).toEqual({ enabled: true, model: "rerank-v5.0-fast", candidates: 80, apiKeySecretId: "" });
+    expect(r(0).candidates).toBe(50);
+    expect(r(null).candidates).toBe(50);
+    expect(r(1000).candidates).toBe(200);
+  });
+
+  test("uses its own key, or the Cohere key when it has none, and needs it to be on", () => {
+    const s = clone(DEFAULT_SEMANTIC_SEARCH_SETTINGS);
+    const secrets: Record<string, string> = { cohere: "c", rerank: "r" };
+    const lookup = (id: string) => secrets[id] ?? null;
+    s.cohere.apiKeySecretId = "cohere";
+    expect(isRerankConfigured(s, lookup)).toBe(false);
+    s.rerank.enabled = true;
+    expect(rerankKeyId(s)).toBe("cohere");
+    expect(isRerankConfigured(s, lookup)).toBe(true);
+    s.rerank.apiKeySecretId = "rerank";
+    expect(rerankKeyId(s)).toBe("rerank");
+    s.rerank.apiKeySecretId = "missing";
+    expect(isRerankConfigured(s, lookup)).toBe(false);
+    s.rerank.apiKeySecretId = "";
+    s.rerank.model = " ";
+    expect(isRerankConfigured(s, lookup)).toBe(false);
+  });
+
+  test("does not require a rebuild", () => {
+    const b = clone(DEFAULT_SEMANTIC_SEARCH_SETTINGS);
+    b.rerank = { enabled: true, model: "rerank-v5.0-pro", candidates: 100, apiKeySecretId: "x" };
+    expect(requiresRebuild(DEFAULT_SEMANTIC_SEARCH_SETTINGS, b)).toBe(false);
   });
 });
 
@@ -115,9 +193,9 @@ describe("isConfigured", () => {
   });
 });
 
-describe("parseExcludeFolders", () => {
+describe("parseLines", () => {
   test("one prefix per line, blanks dropped", () => {
-    expect(parseExcludeFolders(" Private/ \n\nArchive/\r\n")).toEqual(["Private/", "Archive/"]);
+    expect(parseLines(" Private/ \n\nArchive/\r\n")).toEqual(["Private/", "Archive/"]);
   });
 });
 

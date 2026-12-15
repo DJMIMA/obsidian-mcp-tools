@@ -1,5 +1,13 @@
 import { describe, expect, test } from "bun:test";
-import { IndexStore, SHARD_COUNT, normalize, shardOf, type StoredChunk } from "./indexStore";
+import {
+  IndexStore,
+  SHARD_COUNT,
+  headingExcluded,
+  headingPatterns,
+  normalize,
+  shardOf,
+  type StoredChunk,
+} from "./indexStore";
 
 const stat = { mtime: 1, size: 10, hash: "h" };
 const chunk = (text: string, vector: number[]): StoredChunk => ({
@@ -53,6 +61,31 @@ describe("IndexStore", () => {
     expect(store.search(query, { limit: 3, maxPerNote: 2 }).map((h) => h.text)).toEqual(["l1", "l2", "o1"]);
   });
 
+  test("skips sections under excluded headings before capping sections per note", () => {
+    const store = new IndexStore("fp", 2);
+    const section = (breadcrumbs: string, vector: number[]): StoredChunk => ({
+      breadcrumbs,
+      text: breadcrumbs,
+      textHash: breadcrumbs,
+      vector: Float32Array.from(vector),
+    });
+    store.putNote("Articles/paper.md", stat, [
+      section("paper > 3 Related", [1, 0]),
+      section("paper > 3 Related > Older", [1, 0.01]),
+      section("paper > 1 Notes > 結果", [1, 0.3]),
+    ]);
+    store.putNote("What I learned/memo.md", stat, [section("memo > IEC-HS", [1, 0.2])]);
+    const query = Float32Array.from([1, 0]);
+    // Without the filter, the list section is the note's one slot and its main section is lost.
+    expect(store.search(query, { limit: 3, maxPerNote: 1 }).map((h) => h.breadcrumbs)).toEqual([
+      "paper > 3 Related",
+      "memo > IEC-HS",
+    ]);
+    expect(
+      store.search(query, { limit: 3, maxPerNote: 1, excludeHeadings: ["3 related"] }).map((h) => h.breadcrumbs),
+    ).toEqual(["memo > IEC-HS", "paper > 1 Notes > 結果"]);
+  });
+
   test("takes its dimension from the first vector when it starts at 0, then rejects other sizes", () => {
     const store = new IndexStore("fp", 0);
     store.putNote("a.md", stat, [chunk("A", [1, 0, 0])]);
@@ -81,6 +114,31 @@ describe("IndexStore", () => {
     store.loadNote("a.md", { ...stat, status: "ok", chunks: [chunk("A", [1, 0])] });
     expect(store.paths()).toEqual(["a.md"]);
     expect(store.dirtyShards()).toEqual([]);
+  });
+});
+
+describe("headingExcluded", () => {
+  const patterns = headingPatterns([" 3 Related ", "", "references"]);
+
+  test("normalizes patterns: trimmed, lowercased, blanks dropped", () => {
+    expect(patterns).toEqual(["3 related", "references"]);
+    expect(headingPatterns(undefined)).toEqual([]);
+  });
+
+  test("matches the section's heading or a heading above it, by prefix and ignoring case", () => {
+    expect(headingExcluded("a/paper.md", "paper > 3 Related", patterns)).toBe(true);
+    expect(headingExcluded("a/paper.md", "paper > 3 Related works", patterns)).toBe(true);
+    expect(headingExcluded("a/paper.md", "paper > 3 Related > Older papers", patterns)).toBe(true);
+    expect(headingExcluded("a/paper.md", "paper > Notes > References", patterns)).toBe(true);
+    expect(headingExcluded("a/paper.md", "paper > 1 Notes > 結果", patterns)).toBe(false);
+    // A prefix, not a substring.
+    expect(headingExcluded("a/paper.md", "paper > Unrelated findings", headingPatterns(["related"]))).toBe(false);
+  });
+
+  test("never matches the note name or the text before the first heading", () => {
+    expect(headingExcluded("3 Related.md", "3 Related", patterns)).toBe(false);
+    expect(headingExcluded("3 Related.md", "3 Related > Summary", patterns)).toBe(false);
+    expect(headingExcluded("a/paper.md", "paper > 3 Related", [])).toBe(false);
   });
 });
 

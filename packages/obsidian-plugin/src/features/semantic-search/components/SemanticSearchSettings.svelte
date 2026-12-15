@@ -5,8 +5,9 @@
   import type { FeatureStatus } from "..";
   import {
     COHERE_DIMENSIONS,
+    RERANK_CANDIDATES_MAX,
     isInsecureRemoteUrl,
-    parseExcludeFolders,
+    parseLines,
     requiresRebuild,
     type SemanticSearchSettings,
   } from "../settings";
@@ -17,6 +18,7 @@
 
   let draft: SemanticSearchSettings = feature.getSettings();
   let excludeText = draft.excludeFolders.join("\n");
+  let excludeHeadingsText = draft.excludeHeadings.join("\n");
   let saved = JSON.stringify(feature.getSettings());
   let status: FeatureStatus = feature.status();
   let busy = false;
@@ -24,10 +26,17 @@
   let estimateText = "";
   let cohereKeyEl: HTMLDivElement;
   let openaiKeyEl: HTMLDivElement;
+  let rerankKeyEl: HTMLDivElement;
   let cohereSecret: SecretComponent | undefined;
   let openaiSecret: SecretComponent | undefined;
+  let rerankSecret: SecretComponent | undefined;
 
-  $: dirty = JSON.stringify({ ...draft, excludeFolders: parseExcludeFolders(excludeText) }) !== saved;
+  $: dirty =
+    JSON.stringify({
+      ...draft,
+      excludeFolders: parseLines(excludeText),
+      excludeHeadings: parseLines(excludeHeadingsText),
+    }) !== saved;
 
   const unsubscribe = feature.subscribe(() => {
     status = feature.status();
@@ -45,21 +54,28 @@
       .onChange((value) => {
         draft.openaiCompatible.apiKeySecretId = value;
       });
+    rerankSecret = new SecretComponent(plugin.app, rerankKeyEl)
+      .setValue(draft.rerank.apiKeySecretId)
+      .onChange((value) => {
+        draft.rerank.apiKeySecretId = value;
+      });
   });
 
   const fmt = (n: number) => n.toLocaleString();
   const errorMessage = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
   function currentDraft(): SemanticSearchSettings {
-    return { ...draft, excludeFolders: parseExcludeFolders(excludeText) };
+    return { ...draft, excludeFolders: parseLines(excludeText), excludeHeadings: parseLines(excludeHeadingsText) };
   }
 
   function reset() {
     draft = feature.getSettings();
     excludeText = draft.excludeFolders.join("\n");
+    excludeHeadingsText = draft.excludeHeadings.join("\n");
     saved = JSON.stringify(feature.getSettings());
     cohereSecret?.setValue(draft.cohere.apiKeySecretId);
     openaiSecret?.setValue(draft.openaiCompatible.apiKeySecretId);
+    rerankSecret?.setValue(draft.rerank.apiKeySecretId);
   }
 
   async function save() {
@@ -89,7 +105,9 @@
     testResult = "Testing...";
     try {
       const result = await feature.testConnection(currentDraft());
-      testResult = `OK: ${result.dimension} dimensions in ${result.ms} ms`;
+      testResult =
+        `OK: ${result.dimension} dimensions in ${result.ms} ms` +
+        (result.rerank ? `; rerank with ${result.rerank.model} in ${result.rerank.ms} ms` : "");
     } catch (error) {
       testResult = `Failed: ${errorMessage(error)}`;
     } finally {
@@ -154,6 +172,13 @@
       <input id="ss-cohere-model" type="text" bind:value={draft.cohere.model} />
     </div>
     <div class="row">
+      <label for="ss-cohere-qmodel">Query model (optional)</label>
+      <input id="ss-cohere-qmodel" type="text" placeholder="same as Model" bind:value={draft.cohere.queryModel} />
+    </div>
+    <div class="note">
+      Embeds search queries. Embed 5 Pro and Fast share one embedding space, so you can index with embed-v5.0-pro and search with embed-v5.0-fast. Changing only this does not rebuild the index; changing Model does.
+    </div>
+    <div class="row">
       <label for="ss-cohere-dim">Dimension</label>
       <select id="ss-cohere-dim" bind:value={draft.cohere.dimension}>
         {#each COHERE_DIMENSIONS as dimension}<option value={dimension}>{dimension}</option>{/each}
@@ -176,6 +201,11 @@
       <label for="ss-oa-model">Model</label>
       <input id="ss-oa-model" type="text" bind:value={draft.openaiCompatible.model} />
     </div>
+    <div class="row">
+      <label for="ss-oa-qmodel">Query model (optional)</label>
+      <input id="ss-oa-qmodel" type="text" placeholder="same as Model" bind:value={draft.openaiCompatible.queryModel} />
+    </div>
+    <div class="note">Only for models that share one embedding space with Model. Changing it does not rebuild the index.</div>
     <div class="row">
       <label for="ss-oa-dims">Dimensions (optional)</label>
       <input
@@ -216,6 +246,31 @@
     <input id="ss-result-max" type="number" min="0" bind:value={draft.resultMaxChars} />
   </div>
   <div class="note">Cuts the text returned to the AI; the index is not rebuilt. A search call can override it with filter.maxTextChars.</div>
+  <div class="row column">
+    <label for="ss-exclude-headings">Excluded headings: one per line; sections under a heading that starts with it (case-insensitive) are left out of search results</label>
+    <textarea id="ss-exclude-headings" rows="3" placeholder="3 Related" bind:value={excludeHeadingsText}></textarea>
+  </div>
+  <div class="note">For sections that list links to other notes, which match almost any query. Applied when searching; the index is not rebuilt. A search call can add more with filter.excludeHeadings.</div>
+
+  <h4>Rerank</h4>
+  <div class="row">
+    <label for="ss-rerank-on">Rerank search results with Cohere</label>
+    <input id="ss-rerank-on" type="checkbox" bind:checked={draft.rerank.enabled} />
+  </div>
+  <div class:hidden={!draft.rerank.enabled}>
+    <div class="row">
+      <label for="ss-rerank-model">Model</label>
+      <input id="ss-rerank-model" type="text" placeholder="rerank-v5.0-fast" bind:value={draft.rerank.model} />
+    </div>
+    <div class="row">
+      <label for="ss-rerank-candidates">Sections sent to the reranker (1 to {RERANK_CANDIDATES_MAX})</label>
+      <input id="ss-rerank-candidates" type="number" min="1" max={RERANK_CANDIDATES_MAX} bind:value={draft.rerank.candidates} />
+    </div>
+    <div class="row"><span>API key (optional, uses the Cohere key above when empty)</span><div bind:this={rerankKeyEl}></div></div>
+    <div class="note">
+      Each search sends the query and the best sections of the vector search to Cohere, which reorders them; the search takes longer and is billed per search. If rerank fails, results come back in vector order with the reason. A search call can skip it with rerank: false. The index is not rebuilt.
+    </div>
+  </div>
 
   <div class="buttons">
     <button on:click={save} disabled={busy || !dirty}>Save</button>

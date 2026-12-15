@@ -29,6 +29,14 @@ describe("OpenAI-compatible provider", () => {
     expect(embeddingsUrl("http://h/v1")).toBe("http://h/v1/embeddings");
   });
 
+  test("embeds queries with the query model when one is set", async () => {
+    const { http, requests } = stub([ok({ data: [{ index: 0, embedding: [1, 2] }] }), ok({ data: [{ index: 0, embedding: [1, 2] }] })]);
+    const provider = createOpenAiCompatibleProvider({ ...options, queryModel: "e5-small", http });
+    await provider.embed(["q"], "query");
+    await provider.embed(["d"], "document");
+    expect(requests.map((r) => JSON.parse(r.body).model)).toEqual(["e5-small", "e5"]);
+  });
+
   test("adds the prefix for the kind, omits dimensions and auth when unset, and reorders by index", async () => {
     const { http, requests } = stub([
       ok({

@@ -25,6 +25,18 @@ describe("formatSearchResult", () => {
     );
   });
 
+  test("puts the rerank error first when rerank fell back to vector order", () => {
+    const error = "Rerank failed, so results are in vector order: Cohere rerank returned HTTP 429";
+    const data = { results, index: { ...index, state: "building" as const }, rerank: { model: "rerank-v5.0-fast", error } };
+    expect(formatSearchResult(data).split("\n").slice(0, 3)).toEqual([
+      "Index is still building (1200/1803 notes); results may be incomplete.",
+      error,
+      "",
+    ]);
+    const ok = { results, rerank: { model: "rerank-v5.0-fast" } };
+    expect(formatSearchResult(ok)).toBe(JSON.stringify(ok, null, 2));
+  });
+
   test("names the reason when the index is paused", () => {
     const data = {
       results,

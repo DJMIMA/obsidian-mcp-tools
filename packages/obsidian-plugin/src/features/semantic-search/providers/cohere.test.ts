@@ -35,6 +35,21 @@ describe("Cohere provider", () => {
     expect(result.tokens).toBe(12);
   });
 
+  test("embeds queries with the query model and documents with the index model", async () => {
+    const { http, requests } = stub([ok({ embeddings: { float: [[1, 2]] } }), ok({ embeddings: { float: [[1, 2]] } })]);
+    const provider = createCohereProvider({
+      apiKey: () => "k",
+      model: "embed-v5.0-pro",
+      queryModel: "embed-v5.0-fast",
+      dimension: 2,
+      http,
+    });
+    await provider.embed(["q"], "query");
+    await provider.embed(["d"], "document");
+    expect(requests.map((r) => JSON.parse(r.body).model)).toEqual(["embed-v5.0-fast", "embed-v5.0-pro"]);
+    expect(requests.map((r) => JSON.parse(r.body).input_type)).toEqual(["search_query", "search_document"]);
+  });
+
   test("reads the API key on every call, so a replaced key is used at once", async () => {
     const { http, requests } = stub([ok({ embeddings: { float: [[1, 2]] } }), ok({ embeddings: { float: [[1, 2]] } })]);
     let key = "old";

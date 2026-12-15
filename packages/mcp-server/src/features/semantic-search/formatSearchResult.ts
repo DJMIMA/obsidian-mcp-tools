@@ -14,6 +14,7 @@ export function indexWarning(index: SearchIndexStatus | undefined): string | nul
 
 export function formatSearchResult(data: LocalRestAPI.ApiSmartSearchResponseType): string {
   const json = JSON.stringify(data, null, 2);
-  const warning = indexWarning(data.index);
-  return warning ? `${warning}\n\n${json}` : json;
+  // The rerank error already says the results are in vector order.
+  const warnings = [indexWarning(data.index), data.rerank?.error ?? null].filter((w) => w !== null);
+  return warnings.length > 0 ? `${warnings.join("\n")}\n\n${json}` : json;
 }
