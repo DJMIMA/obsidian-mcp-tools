@@ -7,7 +7,20 @@ import {
   type SearchIndexStatus,
   type SearchResponse,
 } from "shared";
-import type { SearchHit, SearchOptions } from "./indexStore";
+import { capPerNote, type SearchHit, type SearchOptions } from "./indexStore";
+
+/** How long a rerank call may take before the results are returned in vector order. */
+export const RERANK_TIMEOUT_MS = 20_000;
+/** Candidates for rerank may hold this many times maxPerNote sections of one note, so the reranker can pick among them. */
+export const RERANK_PER_NOTE_FACTOR = 3;
+
+export interface RerankDeps {
+  model: string;
+  /** Sections sent to the reranker; at least the request's limit is sent. */
+  candidates: number;
+  timeoutMs: number;
+  rerank(query: string, documents: string[]): Promise<{ index: number; score: number }[]>;
+}
 
 export interface SearchDeps {
   status(): SearchIndexStatus;
@@ -16,6 +29,10 @@ export interface SearchDeps {
   search(vector: Float32Array, options: SearchOptions): SearchHit[];
   /** The plugin setting used when the request gives no maxTextChars; 0 means whole sections. */
   maxTextChars(): number;
+  /** Headings excluded by the plugin setting; the request's filter.excludeHeadings are added to them. */
+  excludeHeadings(): string[];
+  /** The configured reranker, or null when rerank is off or has no API key. */
+  reranker(): RerankDeps | null;
   log(message: string, data?: Record<string, unknown>): void;
   now(): number;
 }
@@ -27,6 +44,8 @@ export interface HandlerResponse {
 
 export const UNCONFIGURED_MESSAGE =
   "Semantic search is not configured. Set the embedding provider, model and API key in Obsidian's MCP Tools settings.";
+export const RERANK_UNCONFIGURED_MESSAGE =
+  "Rerank is not set up (turn it on and set its model and API key in Obsidian's MCP Tools settings); results are in vector order.";
 export const EMPTY_MESSAGE =
   'The semantic index has no entries yet. If it has not been built, press "Build index" in Obsidian\'s MCP Tools settings; if it is building, wait a moment and search again.';
 
@@ -49,15 +68,37 @@ export async function handleSearch(body: unknown, deps: SearchDeps): Promise<Han
     return { status: 502, body: { message: `Embedding the query failed: ${reason}` } };
   }
   const embedded = deps.now();
-  const hits = deps.search(vector, {
-    limit: request.filter?.limit ?? SEARCH_LIMIT_DEFAULT,
-    maxPerNote: request.filter?.maxPerNote ?? SEARCH_MAX_PER_NOTE_DEFAULT,
+  const limit = request.filter?.limit ?? SEARCH_LIMIT_DEFAULT;
+  const maxPerNote = request.filter?.maxPerNote ?? SEARCH_MAX_PER_NOTE_DEFAULT;
+  const filters = {
     folders: request.filter?.folders,
     excludeFolders: request.filter?.excludeFolders,
-  });
+    excludeHeadings: [...deps.excludeHeadings(), ...(request.filter?.excludeHeadings ?? [])],
+  };
+  const reranker = request.rerank === false ? null : deps.reranker();
+  let hits: Hit[];
+  let rerank: SearchResponse["rerank"];
+  let rerankMs: number | undefined;
+  if (!reranker) {
+    hits = deps.search(vector, { limit, maxPerNote, ...filters });
+    if (request.rerank === true) rerank = { model: "", error: RERANK_UNCONFIGURED_MESSAGE };
+  } else {
+    const candidates = deps.search(vector, {
+      limit: Math.max(reranker.candidates, limit),
+      maxPerNote: maxPerNote * RERANK_PER_NOTE_FACTOR,
+      ...filters,
+    });
+    const searched = deps.now();
+    const reranked = await rerankHits(request.query, candidates, reranker);
+    rerankMs = Math.round(deps.now() - searched);
+    hits = capPerNote(reranked.hits, limit, maxPerNote);
+    rerank = reranked.error ? { model: reranker.model, error: reranked.error } : { model: reranker.model };
+  }
   deps.log("Semantic search", {
     embedMs: Math.round(embedded - started),
     searchMs: Math.round(deps.now() - embedded),
+    ...(rerankMs !== undefined ? { rerankMs } : {}),
+    ...(rerank?.error ? { rerankError: rerank.error } : {}),
     results: hits.length,
   });
   const maxTextChars = request.filter?.maxTextChars ?? deps.maxTextChars();
@@ -70,11 +111,45 @@ export async function handleSearch(body: unknown, deps: SearchDeps): Promise<Han
         score: hit.score,
         breadcrumbs: hit.breadcrumbs,
         ...(cut.truncated ? { truncated: true, fullChars: hit.text.length } : {}),
+        ...(hit.rerankScore !== undefined ? { rerankScore: hit.rerankScore } : {}),
       };
     }),
     index,
+    ...(rerank ? { rerank } : {}),
   };
   return { status: 200, body: response };
+}
+
+type Hit = SearchHit & { rerankScore?: number };
+
+/**
+ * Orders `candidates` by the reranker's relevance. Each is sent as the text it was embedded
+ * from (breadcrumbs, blank line, section). On failure or timeout the vector order is kept
+ * and `error` says why.
+ */
+export async function rerankHits(
+  query: string,
+  candidates: SearchHit[],
+  reranker: RerankDeps,
+): Promise<{ hits: Hit[]; error?: string }> {
+  if (candidates.length === 0) return { hits: [] };
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<never>((_, reject) => {
+    timer = setTimeout(
+      () => reject(new Error(`no answer within ${Math.round(reranker.timeoutMs / 1000)} seconds`)),
+      reranker.timeoutMs,
+    );
+  });
+  try {
+    const documents = candidates.map((hit) => `${hit.breadcrumbs}\n\n${hit.text}`);
+    const ranking = await Promise.race([reranker.rerank(query, documents), timeout]);
+    return { hits: ranking.map(({ index, score }) => ({ ...candidates[index], rerankScore: score })) };
+  } catch (error) {
+    const reason = error instanceof Error ? error.message : String(error);
+    return { hits: candidates, error: `Rerank failed, so results are in vector order: ${reason}` };
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 const ELLIPSIS = "…";

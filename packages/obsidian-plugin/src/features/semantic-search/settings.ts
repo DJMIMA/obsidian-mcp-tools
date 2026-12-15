@@ -5,12 +5,36 @@ export const COHERE_DIMENSIONS = [256, 512, 768, 1024, 1536, 2048] as const;
 export type CohereDimension = (typeof COHERE_DIMENSIONS)[number];
 export type ProviderKind = "cohere" | "openai-compatible";
 
+export const RERANK_CANDIDATES_DEFAULT = 50;
+export const RERANK_CANDIDATES_MAX = 200;
+
+export interface RerankSettings {
+  enabled: boolean;
+  /** A Cohere rerank model, e.g. rerank-v5.0-fast or rerank-v5.0-pro. */
+  model: string;
+  /** How many sections from the vector search are sent to the reranker; the best `limit` of them are returned. */
+  candidates: number;
+  /** Empty uses the Cohere embedding key. */
+  apiKeySecretId: string;
+}
+
 export interface SemanticSearchSettings {
   provider: ProviderKind;
-  cohere: { model: string; dimension: CohereDimension; apiKeySecretId: string };
+  cohere: {
+    model: string;
+    /**
+     * Model that embeds search queries; empty uses `model`. Not part of the fingerprint: the stored
+     * vectors come from `model` alone, so changing it needs no rebuild.
+     */
+    queryModel: string;
+    dimension: CohereDimension;
+    apiKeySecretId: string;
+  };
   openaiCompatible: {
     baseUrl: string;
     model: string;
+    /** Model that embeds search queries; empty uses `model`. Needs no rebuild. */
+    queryModel: string;
     /** Sent as `dimensions` only when set. */
     dimensions: number | null;
     /** Empty for servers that need no key (Ollama, LM Studio). */
@@ -24,14 +48,22 @@ export interface SemanticSearchSettings {
   maxChunkChars: number;
   /** Characters of each section's text returned by a search; 0 returns whole sections. Does not affect the index. */
   resultMaxChars: number;
+  /**
+   * Sections under a heading starting with one of these (case-insensitive) are left out of
+   * search results, e.g. lists of related notes. Applied when searching, so the index is not rebuilt.
+   */
+  excludeHeadings: string[];
+  /** Reorders the vector search's best sections with a rerank model. Applied when searching; the index is not rebuilt. */
+  rerank: RerankSettings;
 }
 
 export const DEFAULT_SEMANTIC_SEARCH_SETTINGS: SemanticSearchSettings = {
   provider: "cohere",
-  cohere: { model: "embed-v5.0-fast", dimension: 1024, apiKeySecretId: "" },
+  cohere: { model: "embed-v5.0-fast", queryModel: "", dimension: 1024, apiKeySecretId: "" },
   openaiCompatible: {
     baseUrl: "",
     model: "",
+    queryModel: "",
     dimensions: null,
     apiKeySecretId: "",
     queryPrefix: "",
@@ -41,6 +73,8 @@ export const DEFAULT_SEMANTIC_SEARCH_SETTINGS: SemanticSearchSettings = {
   excludeFolders: [],
   maxChunkChars: 4000,
   resultMaxChars: SEARCH_MAX_TEXT_CHARS_DEFAULT,
+  excludeHeadings: [],
+  rerank: { enabled: false, model: "rerank-v5.0-fast", candidates: RERANK_CANDIDATES_DEFAULT, apiKeySecretId: "" },
 };
 
 /** A whole number at least `min`, or null when `value` is not one (a cleared field arrives as null). */
@@ -67,6 +101,15 @@ export function withDefaults(stored: Partial<SemanticSearchSettings> | undefined
     excludeFolders: [...(stored?.excludeFolders ?? d.excludeFolders)],
     maxChunkChars: atLeast(stored?.maxChunkChars, 200) ?? d.maxChunkChars,
     resultMaxChars: atLeast(stored?.resultMaxChars, 0) ?? d.resultMaxChars,
+    excludeHeadings: [...(stored?.excludeHeadings ?? d.excludeHeadings)],
+    rerank: {
+      ...d.rerank,
+      ...stored?.rerank,
+      candidates: Math.min(
+        atLeast(stored?.rerank?.candidates, 1) ?? d.rerank.candidates,
+        RERANK_CANDIDATES_MAX,
+      ),
+    },
   };
 }
 
@@ -123,6 +166,30 @@ export function modelLabel(fp: IndexFingerprint): string {
   return `${fp.provider}/${fp.model}${fp.dimension ? `@${fp.dimension}` : ""}`;
 }
 
+/** The model that embeds queries when it differs from the index model, otherwise null. */
+export function distinctQueryModel(s: SemanticSearchSettings): string | null {
+  const { model, queryModel } = s.provider === "cohere" ? s.cohere : s.openaiCompatible;
+  const q = queryModel.trim();
+  return q !== "" && q !== model.trim() ? q : null;
+}
+
+/** "cohere/embed-v5.0-pro@1024", plus the query model when it differs. */
+export function searchModelLabel(fp: IndexFingerprint, s: SemanticSearchSettings): string {
+  const query = distinctQueryModel(s);
+  return query ? `${modelLabel(fp)} (queries: ${query})` : modelLabel(fp);
+}
+
+/** The secret holding the rerank key: its own, or the Cohere embedding key. */
+export function rerankKeyId(s: SemanticSearchSettings): string {
+  return s.rerank.apiKeySecretId || s.cohere.apiKeySecretId;
+}
+
+export function isRerankConfigured(s: SemanticSearchSettings, getSecret: SecretLookup): boolean {
+  if (!s.rerank.enabled || s.rerank.model.trim() === "") return false;
+  const id = rerankKeyId(s);
+  return id !== "" && !!getSecret(id);
+}
+
 export function isExcluded(path: string, excludeFolders: string[]): boolean {
   return excludeFolders.some((prefix) => prefix.length > 0 && path.startsWith(prefix));
 }
@@ -159,7 +226,8 @@ export function isInsecureRemoteUrl(baseUrl: string): boolean {
   return !(host === "localhost" || host.endsWith(".localhost") || host === "::1" || /^127\./.test(host));
 }
 
-export function parseExcludeFolders(text: string): string[] {
+/** One entry per non-blank line, trimmed: the excluded folders and excluded headings text areas. */
+export function parseLines(text: string): string[] {
   return text
     .split(/\r?\n/)
     .map((line) => line.trim())

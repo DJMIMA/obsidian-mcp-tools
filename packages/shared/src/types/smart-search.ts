@@ -10,12 +10,18 @@ export const SEARCH_MAX_TEXT_CHARS_LIMIT = 20000;
 
 export const searchRequest = type({
   query: type("string>0").describe("A search phrase for semantic search"),
+  "rerank?": type("boolean").describe(
+    "Whether to reorder the results with the rerank model set in the plugin settings. Defaults to the setting; false skips it, for example to save cost on a broad scan",
+  ),
   "filter?": {
     "folders?": type("string[]").describe(
       'Only return results whose vault path starts with one of these prefixes, e.g. ["Public/", "Work/"]. Matching is by string prefix, so "Work" also matches "Workshop/"',
     ),
     "excludeFolders?": type("string[]").describe(
       'Drop results whose vault path starts with one of these prefixes, e.g. ["Private/", "Archive/"]',
+    ),
+    "excludeHeadings?": type("string[]").describe(
+      'Drop sections whose heading, or any heading above it, starts with one of these strings (case-insensitive), e.g. ["3 Related", "References"] to skip lists of links. Added to the headings excluded in the plugin settings',
     ),
     "limit?": type("1 <= number.integer <= 50").describe(
       "an integer from 1 to 50 (default 20), the maximum number of results to return",
@@ -49,10 +55,19 @@ export const searchResult = type({
   "truncated?": "boolean",
   /** Length of the whole section, present only when text was cut. */
   "fullChars?": "number",
+  /** The rerank model's relevance (0 to 1), present when the results were reranked; they are ordered by it. */
+  "rerankScore?": "number",
+});
+
+/** Present when rerank was asked for; `error` says why the results are in vector order instead. */
+export const searchRerankInfo = type({
+  model: "string",
+  "error?": "string",
 });
 
 const searchResponse = type({
   results: searchResult.array(),
   "index?": searchIndexStatus,
+  "rerank?": searchRerankInfo,
 });
 export type SearchResponse = typeof searchResponse.infer;

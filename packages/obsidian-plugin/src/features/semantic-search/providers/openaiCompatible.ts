@@ -6,6 +6,8 @@ export interface OpenAiCompatibleOptions {
   /** Read on every call; null sends no Authorization header. */
   apiKey: () => string | null;
   model: string;
+  /** Model for queries; empty uses `model`. Only for model families that share one embedding space. */
+  queryModel?: string;
   dimensions: number | null;
   queryPrefix: string;
   documentPrefix: string;
@@ -31,7 +33,7 @@ export function createOpenAiCompatibleProvider(options: OpenAiCompatibleOptions)
       const apiKey = options.apiKey();
       if (apiKey) headers.Authorization = `Bearer ${apiKey}`;
       const body: Record<string, unknown> = {
-        model: options.model,
+        model: kind === "query" && options.queryModel ? options.queryModel : options.model,
         input: texts.map((text) => prefix + text),
         encoding_format: "float",
       };

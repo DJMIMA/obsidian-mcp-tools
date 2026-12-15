@@ -22,14 +22,14 @@ import {
   type FilePort,
   type IndexManifest,
 } from "./persistence";
-import { createProvider, type EmbeddingProvider } from "./providers";
-import { handleSearch } from "./searchHandler";
+import { createProvider, createReranker, type EmbeddingProvider } from "./providers";
+import { RERANK_TIMEOUT_MS, handleSearch } from "./searchHandler";
 import {
   fingerprintKey,
   fingerprintOf,
   isConfigured,
   isExcluded,
-  modelLabel,
+  searchModelLabel,
   withDefaults,
   type IndexFingerprint,
   type SemanticSearchSettings,
@@ -143,11 +143,30 @@ export class SemanticSearchFeature {
     this.indexer?.cancel();
   }
 
-  async testConnection(draft: SemanticSearchSettings): Promise<{ dimension: number; ms: number }> {
-    const provider = createProvider(withDefaults(draft), this.getSecret, obsidianHttp);
+  /**
+   * Embeds a test text as a document and as a query (two models when a query model is set, which
+   * must give vectors of the same length), then reranks two texts when rerank is on.
+   */
+  async testConnection(
+    draft: SemanticSearchSettings,
+  ): Promise<{ dimension: number; ms: number; rerank: { model: string; ms: number } | null }> {
+    const settings = withDefaults(draft);
+    const provider = createProvider(settings, this.getSecret, obsidianHttp);
     const started = performance.now();
-    const result = await provider.embed(["test"], "query");
-    return { dimension: result.vectors[0].length, ms: Math.round(performance.now() - started) };
+    const [doc, query] = await Promise.all([provider.embed(["test"], "document"), provider.embed(["test"], "query")]);
+    const dimension = doc.vectors[0].length;
+    if (query.vectors[0].length !== dimension) {
+      throw new Error(
+        `The query model returns ${query.vectors[0].length} dimensions and the index model ${dimension}; they must match`,
+      );
+    }
+    const ms = Math.round(performance.now() - started);
+    const reranker = createReranker(settings, this.getSecret, obsidianHttp);
+    if (settings.rerank.enabled && !reranker) throw new Error("Rerank is on but has no model or API key");
+    if (!reranker) return { dimension, ms, rerank: null };
+    const rerankStarted = performance.now();
+    await reranker.rerank("test", ["test", "another text"]);
+    return { dimension, ms, rerank: { model: reranker.model, ms: Math.round(performance.now() - rerankStarted) } };
   }
 
   estimate(draft: SemanticSearchSettings): Promise<IndexEstimate> {
@@ -161,7 +180,7 @@ export class SemanticSearchFeature {
     return {
       state: indexer ? indexer.state : "unconfigured",
       ...(indexer?.reason !== undefined ? { reason: indexer.reason } : {}),
-      model: this.fingerprint ? modelLabel(this.fingerprint) : null,
+      model: this.fingerprint ? searchModelLabel(this.fingerprint, this.settings) : null,
       progress: indexer?.progress ?? null,
       indexedNotes: stats.notes - stats.failedNotes,
       failedNotes: stats.failedNotes,
@@ -193,6 +212,21 @@ export class SemanticSearchFeature {
         },
         search: (vector, options) => (this.store ? this.store.search(vector, options) : []),
         maxTextChars: () => this.settings.resultMaxChars,
+        excludeHeadings: () => this.settings.excludeHeadings,
+        reranker: () => {
+          const reranker = createReranker(this.settings, this.getSecret, obsidianHttp);
+          if (!reranker) return null;
+          return {
+            model: reranker.model,
+            candidates: this.settings.rerank.candidates,
+            timeoutMs: RERANK_TIMEOUT_MS,
+            rerank: async (query, documents) => {
+              const result = await reranker.rerank(query, documents);
+              logger.info("Semantic search rerank", { documents: documents.length, searchUnits: result.searchUnits });
+              return result.ranking;
+            },
+          };
+        },
         log: (message, data) => logger.info(message, data),
         now: () => performance.now(),
       });
