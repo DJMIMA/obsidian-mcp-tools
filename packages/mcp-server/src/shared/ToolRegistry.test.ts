@@ -72,7 +72,7 @@ describe("ToolRegistry.dispatch", () => {
       content: [{ type: "text" as const, text: "hi" }],
     }));
 
-    expect(
+    await expect(
       tools.dispatch({ name: "nope", arguments: {} }, context),
     ).rejects.toBeInstanceOf(McpError);
   });
