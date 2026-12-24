@@ -5,7 +5,8 @@
  * per path pattern from CLAUDE.md (each on its own topic), waits for the
  * plugin's incremental update, then checks that a paraphrased query finds it,
  * that folder filters work with spaces, Japanese and nesting, that limit is
- * validated, that edits and deletions reach the index, and that a long section
+ * validated, that edits and deletions reach the index, that one item late in a
+ * long list is found and visible in the result text, and that a long section
  * is cut to the plugin's "Max characters per search result" (expects the
  * default, 300) unless filter.maxTextChars says otherwise. The index must
  * already be built (state "ready" in the plugin settings), and
@@ -175,6 +176,26 @@ for (const p of patterns) {
 
   const deleted = await call("delete_vault_file", { filename: path });
   record("t", "delete long note", deleted.ok, deleted.ok ? deleted.text : deleted.error);
+}
+
+// Issue #52: an item late in a long list must be found and be visible in the cut text.
+{
+  const path = `${BASE}-list.md`;
+  const query = "トマトの下葉が黄色くなる原因はマグネシウム不足か";
+  const item = (title: string, detail: string) => `- ${title}\n${Array.from({ length: 4 }, (_, i) => `    - ${i + 1}回目の記録。${detail}`).join("\n")}`;
+  const content = `# 今日の記録\n${[
+    item("自転車の後輪がパンクした", "近所の店でチューブを交換し、空気圧とワイヤーの張りを確かめてもらった。"),
+    item("台所の換気扇を分解して掃除した", "羽根を重曹の湯に浸けて油を落とし、フィルターを使い捨てに替えた。"),
+    item("町内会の打ち合わせに出た", "夏祭りの屋台の当番と、雨のときに使う集会所の机の数を決めた。"),
+    item("古い写真を整理した", "祖父のアルバムをスキャナで取り込み、日付と場所をファイル名に入れた。"),
+    item("庭のトマトの下葉が黄色くなった", "葉脈だけ緑が残るので苦土の不足を疑い、硫酸マグネシウムを葉に散布した。"),
+  ].join("\n")}\n`;
+  const created = await call("create_vault_file", { filename: path, content });
+  record("l", "create list note", created.ok, created.ok ? `${content.length} chars` : created.error);
+  const found = await waitFor(query, { folders: [path], limit: 3 }, (h) => h[0]?.path === path);
+  record("l", "matching list item is in the result text", hits(found.outcome)[0]?.text.includes("トマト") === true, hits(found.outcome)[0]?.text ?? "none");
+  const deleted = await call("delete_vault_file", { filename: path });
+  record("l", "delete list note", deleted.ok, deleted.ok ? deleted.text : deleted.error);
 }
 
 for (const limit of [0, 51, 2.5]) {

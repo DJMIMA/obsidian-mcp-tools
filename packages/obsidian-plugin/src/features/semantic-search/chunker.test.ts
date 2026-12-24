@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { chunkNote, splitText, type HeadingInfo } from "./chunker";
+import { chunkNote, splitListItems, splitText, type HeadingInfo } from "./chunker";
 
 const h = (heading: string, level: number, line: number): HeadingInfo => ({
   heading,
@@ -84,6 +84,66 @@ describe("chunkNote", () => {
     const chunks = chunkNote({ ...base, path: "Note.md", content: "# T\r\nbody\r\n", headings: [h("T", 1, 0)] });
     expect(chunks.map((c) => c.text)).toEqual(["# T\nbody"]);
     expect(chunks[0].embedText.includes("\r")).toBe(false);
+  });
+});
+
+// Issue #52: one matching item in a long list was diluted by the others and cut out of the result text.
+describe("splitListItems", () => {
+  const item = (name: string, chars: number, marker = "-") => `${marker} ${name} `.padEnd(chars, "x");
+
+  test("a section up to 800 characters stays whole", () => {
+    const text = ["# H", item("a", 390), item("b", 390)].join("\n");
+    expect(text.length).toBeLessThanOrEqual(800);
+    expect(splitListItems(text)).toEqual([text]);
+  });
+
+  test("a longer one is split at top-level items; the heading and intro stay with the first", () => {
+    const [a, b, c] = [item("a", 300), item("b", 300), item("c", 300)];
+    expect(splitListItems(["# H", "intro", "", a, b, c].join("\n"))).toEqual([`# H\nintro\n\n${a}`, b, c]);
+  });
+
+  test("nested items, continuation lines and blank lines stay with their parent", () => {
+    const a = [item("a", 200), "    - child", "", "\t- tab child", "  continued"].join("\n") + "y".repeat(300);
+    const b = [item("b", 200), "    1. child"].join("\n") + "y".repeat(300);
+    expect(splitListItems(`${a}\n\n${b}`)).toEqual([a, b]);
+  });
+
+  test("short items are joined until a part has 200 characters", () => {
+    const items = Array.from({ length: 12 }, (_, i) => item(`i${i}`, 90));
+    const parts = splitListItems(items.join("\n"));
+    expect(parts).toEqual([0, 3, 6, 9].map((i) => items.slice(i, i + 3).join("\n")));
+  });
+
+  test("a long intro is its own part, so the first item is not cut out of the result text", () => {
+    const intro = `# H\n${"p".repeat(500)}`;
+    const [a, b] = [item("a", 300), item("b", 300)];
+    expect(splitListItems([intro, a, b].join("\n"))).toEqual([intro, a, b]);
+  });
+
+  test("ordered lists and * or + markers count as items", () => {
+    const items = [item("a", 300, "1."), item("b", 300, "2)"), item("c", 300, "*"), item("d", 300, "+")];
+    expect(splitListItems(items.join("\n"))).toEqual(items);
+  });
+
+  test("lines that look like items inside a code block do not split it", () => {
+    const code = ["```yaml", item("x", 500), "~~~", item("y", 500), "```"].join("\n");
+    expect(splitListItems(code)).toEqual([code]);
+    const [a, b] = [`- a\n  ${code.split("\n").join("\n  ")}`, item("b", 300)];
+    expect(splitListItems(`${a}\n${b}`)).toEqual([a, b]);
+  });
+
+  test("a single item, or prose without a list, is left whole", () => {
+    const one = `${item("a", 500)}\n    - ${"c".repeat(500)}`;
+    expect(splitListItems(one)).toEqual([one]);
+    expect(splitListItems("p".repeat(2000))).toEqual(["p".repeat(2000)]);
+  });
+
+  test("chunkNote gives every part the section's breadcrumbs and still cuts items over the limit", () => {
+    const content = ["# 記録", item("a", 300), item("b", 1000), item("c", 300)].join("\n");
+    const chunks = chunkNote({ ...base, maxChunkChars: 600, path: "2026-01-05.md", content, headings: [h("記録", 1, 0)] });
+    expect(chunks.map((c) => c.text.length)).toEqual([305, 600, 400, 300]);
+    expect(new Set(chunks.map((c) => c.breadcrumbs))).toEqual(new Set(["2026-01-05 > 記録"]));
+    expect(chunks[3].embedText).toBe(`2026-01-05 > 記録\n\n${item("c", 300)}`);
   });
 });
 

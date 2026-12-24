@@ -155,7 +155,7 @@ describe("fingerprint", () => {
     o.provider = "openai-compatible";
     o.openaiCompatible.model = "nomic-embed-text";
     expect(modelLabel(fingerprintOf(o))).toBe("openai-compatible/nomic-embed-text");
-    expect(fingerprintKey(fingerprintOf(o))).toContain('"chunkerVersion":1');
+    expect(fingerprintKey(fingerprintOf(o))).toContain('"chunkerVersion":2');
   });
 });
 
