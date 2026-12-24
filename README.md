@@ -26,7 +26,7 @@ The full history and the reasoning behind each change are in [CLAUDE.md](CLAUDE.
 
 ### Features
 
-- **Semantic search now uses its own embedding index** instead of Smart Connections. It embeds each heading section with Cohere (e.g. `embed-v5.0-fast`) or any OpenAI-compatible `/embeddings` API. The index lives in the vault (`.obsidian/plugins/mcp-tools/semantic-index/`) and is updated incrementally when notes change. API keys are kept in Obsidian's SecretStorage.
+- **Semantic search now uses its own embedding index** instead of Smart Connections. It embeds each heading section (long lists are split into parts of one or a few items) with Cohere (e.g. `embed-v5.0-fast`) or any OpenAI-compatible `/embeddings` API. The index lives in the vault (`.obsidian/plugins/mcp-tools/semantic-index/`) and is updated incrementally when notes change. API keys are kept in Obsidian's SecretStorage.
 - Search results are capped per note (2 sections by default) and in length (300 characters by default), so a single `search_vault_smart` call does not use a huge number of tokens.
 - Sections under headings you list (for example a "See also" or "References" section, a list of links that loosely matches almost any query) can be left out of search results, in the settings or per search with `filter.excludeHeadings`.
 - Queries can be embedded with a different model from the index. Cohere's Embed 5 Pro and Fast share one embedding space, so you can index with `embed-v5.0-pro` and search with `embed-v5.0-fast`.
