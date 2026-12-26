@@ -44,7 +44,7 @@ export interface SearchOptions {
   maxPerNote?: number;
   folders?: string[];
   excludeFolders?: string[];
-  /** Sections under a heading starting with one of these (case-insensitive) are skipped; see headingExcluded. */
+  /** Sections under a heading starting with one of these (ignoring case and section numbers) are skipped; see headingExcluded. */
   excludeHeadings?: string[];
 }
 
@@ -69,8 +69,17 @@ export function headingPatterns(patterns: readonly string[] | undefined): string
 }
 
 /**
+ * A section number in front of a heading: "9. ", "9) ", "1.2 ", "9 ". The space is
+ * required ("3D culture" has no number), and a bare number is at most two digits so
+ * that a year ("2024 results") is not taken for one.
+ */
+const SECTION_NUMBER = /^(?:\d+(?:\.\d+)*[.)．）]|\d+(?:\.\d+)+|\d{1,2})\s+/;
+
+/**
  * True when the section's own heading, or a heading above it, starts with one of
- * `patterns` (from headingPatterns). The text before the first heading is never excluded.
+ * `patterns` (from headingPatterns), either as written or without its section number,
+ * so "see also" matches "9. See also" and "5. references" matches only that number.
+ * The text before the first heading is never excluded.
  * The breadcrumbs are "note > H1 > H2"; the note name is cut off first so a pattern
  * only matches headings.
  */
@@ -81,7 +90,13 @@ export function headingExcluded(path: string, breadcrumbs: string, patterns: rea
     ? breadcrumbs.slice(name.length)
     : breadcrumbs.slice(Math.max(0, breadcrumbs.indexOf(" > ")));
   const lower = headings.toLowerCase();
-  return patterns.some((pattern) => lower.includes(` > ${pattern}`));
+  // Each candidate runs to the end of the breadcrumbs: headings can themselves contain " > ".
+  for (let at = lower.indexOf(" > "); at !== -1; at = lower.indexOf(" > ", at + 1)) {
+    const heading = lower.slice(at + 3);
+    const unnumbered = heading.replace(SECTION_NUMBER, "");
+    if (patterns.some((pattern) => heading.startsWith(pattern) || unnumbered.startsWith(pattern))) return true;
+  }
+  return false;
 }
 
 export function normalize(vector: Float32Array): Float32Array {
