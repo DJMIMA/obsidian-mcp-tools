@@ -4,7 +4,9 @@ Changes in this fork of [jacksteamdev/obsidian-mcp-tools](https://github.com/jac
 
 The reasoning behind each change, and how it was verified, is in [CLAUDE.md](CLAUDE.md) (in Japanese).
 
-## Unreleased
+## 0.4.0 - 2026-12-26
+
+Improvements to semantic search. **Rebuild the index after upgrading** ("Build index" in the settings); semantic search returns an error until you do. Install the plugin and the MCP server from the same release.
 
 ### Added
 
@@ -15,6 +17,10 @@ The reasoning behind each change, and how it was verified, is in [CLAUDE.md](CLA
 ### Changed
 
 - Semantic search splits long lists into parts of one or a few items ([#52](https://github.com/DJMIMA/obsidian-mcp-tools/issues/52)). A section over 800 characters with two or more top-level list items used to be embedded whole, so an item on one topic was diluted by the others, and the result text (cut from the start of the section) often did not show it. Nested items stay with their parent, and short items are joined up to about 200 characters. **The index must be rebuilt**: the plugin discards the old one when it loads, and semantic search returns an error until you press "Build index" in the settings. `maxPerNote` (2 by default) now counts these parts.
+
+### Dependencies
+
+- MCP SDK 1.32.3, arktype 3.0.11, Svelte 5.61, hono 4.13.28 (for `bun audit`; not in the shipped files), TypeScript 7.1, ESLint 10.17, Prettier 3.10.3 (development only), and `softprops/action-gh-release` 3.0.6 in the release workflow.
 
 ## 0.3.1 - 2026-12-09
 
