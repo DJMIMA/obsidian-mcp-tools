@@ -140,6 +140,22 @@ describe("headingExcluded", () => {
     expect(headingExcluded("See also.md", "See also > Summary", patterns)).toBe(false);
     expect(headingExcluded("a/paper.md", "paper > See also", [])).toBe(false);
   });
+
+  test("ignores a section number in front of the heading", () => {
+    const excluded = (heading: string, pattern = "see also") =>
+      headingExcluded("a/paper.md", `paper > ${heading}`, headingPatterns([pattern]));
+    for (const heading of ["9. See also", "10. See also", "9 See also", "9) See also", "9． See also", "1.2 See also > Older", "1.2. See also", "Notes > 3. See also"]) {
+      expect([heading, excluded(heading)]).toEqual([heading, true]);
+    }
+    for (const heading of ["3D see also", "2024 see also", "9. Results", "9. Not see also"]) {
+      expect([heading, excluded(heading)]).toEqual([heading, false]);
+    }
+    // A pattern written with its number still matches only that number.
+    expect(excluded("5. References", "5. references")).toBe(true);
+    expect(excluded("6. References", "5. references")).toBe(false);
+    // The note name is not a heading, numbered or not.
+    expect(headingExcluded("9. See also.md", "9. See also > Summary", headingPatterns(["see also"]))).toBe(false);
+  });
 });
 
 describe("normalize", () => {

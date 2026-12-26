@@ -127,7 +127,7 @@ Changing the provider, Model, dimension or section size rebuilds the index. Thes
 |---|---|
 | Query model | A model for queries that shares the index model's embedding space, e.g. Model `embed-v5.0-pro` with Query model `embed-v5.0-fast` |
 | Max characters per search result | Length of each result's text (300 by default; 0 for whole sections) |
-| Excluded headings | Headings whose sections are left out of results (prefix match, ignoring case), e.g. `See also`, `References` |
+| Excluded headings | Headings whose sections are left out of results (prefix match, ignoring case and a section number such as `9. `), e.g. `See also`, `References` |
 | Rerank | Reorders the best sections (50 by default) with a Cohere rerank model. Each search costs one rerank call and takes longer |
 
 "Test connection" checks the index model, the query model and the reranker with your keys.

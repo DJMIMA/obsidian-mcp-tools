@@ -21,7 +21,7 @@ export const searchRequest = type({
       'Drop results whose vault path starts with one of these prefixes, e.g. ["Private/", "Archive/"]',
     ),
     "excludeHeadings?": type("string[]").describe(
-      'Drop sections whose heading, or any heading above it, starts with one of these strings (case-insensitive), e.g. ["See also", "References"] to skip lists of links. Added to the headings excluded in the plugin settings',
+      'Drop sections whose heading, or any heading above it, starts with one of these strings (ignoring case and a section number in front, so "See also" also matches "9. See also"), e.g. ["See also", "References"] to skip lists of links. Added to the headings excluded in the plugin settings',
     ),
     "limit?": type("1 <= number.integer <= 50").describe(
       "an integer from 1 to 50 (default 20), the maximum number of results to return",
