@@ -4,11 +4,17 @@ Changes in this fork of [jacksteamdev/obsidian-mcp-tools](https://github.com/jac
 
 The reasoning behind each change, and how it was verified, is in [CLAUDE.md](CLAUDE.md) (in Japanese).
 
-## Unreleased
+## 0.4.1 - 2026-12-31
+
+A fix for the semantic search settings, and dependency updates. No tools, arguments or settings changed. The index is not rebuilt when upgrading from 0.4.0; from 0.3.x it is (see 0.4.0).
 
 ### Fixed
 
 - Clicking "Build index" or "Rebuild" more than once no longer stacks several confirmation dialogs. The button is disabled and reads "Estimating..." while the vault is read for the estimate, and stays disabled until the dialog is closed. Before, pressing "Start" in a second "Rebuild" dialog discarded the build in progress and started over. A failed estimate now shows a notice. The index is not rebuilt.
+
+### Dependencies
+
+- Svelte 5.63, typescript-eslint 8.77 and minimatch 11.0.31 (development only, the latter for `bun audit`), and `softprops/action-gh-release` 3.1.1 in the release workflow.
 
 ## 0.4.0 - 2026-12-26
 
