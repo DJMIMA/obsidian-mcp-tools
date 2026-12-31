@@ -22,6 +22,7 @@
   let saved = JSON.stringify(feature.getSettings());
   let status: FeatureStatus = feature.status();
   let busy = false;
+  let estimating = false;
   let testResult = "";
   let estimateText = "";
   let cohereKeyEl: HTMLDivElement;
@@ -126,16 +127,30 @@
   }
 
   async function build() {
+    // The estimate reads the whole vault before the dialog opens. Without this, every extra click
+    // meanwhile would stack another dialog, and a second "Start" on Rebuild would discard the first run.
+    if (busy) return;
     if (status.state === "paused") {
       void feature.startBuild();
       return;
     }
-    const estimate = await feature.estimate(feature.getSettings());
-    const fresh = status.state === "ready";
-    const title = fresh ? "Rebuild the semantic index from scratch?" : "Build the semantic index?";
-    if (!(await confirmIndexing(plugin.app, title, estimate))) return;
-    if (fresh) void feature.rebuild();
-    else void feature.startBuild();
+    busy = true;
+    estimating = true;
+    try {
+      const estimate = await feature.estimate(feature.getSettings());
+      estimating = false;
+      const fresh = status.state === "ready";
+      const title = fresh ? "Rebuild the semantic index from scratch?" : "Build the semantic index?";
+      if (!(await confirmIndexing(plugin.app, title, estimate))) return;
+      // rebuild() settles once the old index is gone and the new run is queued; startBuild() only when the run ends.
+      if (fresh) await feature.rebuild();
+      else void feature.startBuild();
+    } catch (error) {
+      new Notice(`Building the index failed: ${errorMessage(error)}`);
+    } finally {
+      estimating = false;
+      busy = false;
+    }
   }
 
   function stateLabel(s: FeatureStatus): string {
@@ -304,7 +319,7 @@
       <button on:click={() => feature.cancelBuild()}>Cancel</button>
     {:else if status.state !== "unconfigured"}
       <button on:click={build} disabled={busy || dirty}>
-        {status.state === "ready" ? "Rebuild" : status.state === "paused" ? "Resume" : "Build index"}
+        {estimating ? "Estimating..." : status.state === "ready" ? "Rebuild" : status.state === "paused" ? "Resume" : "Build index"}
       </button>
     {/if}
     {#if dirty}<span class="note">Save the settings first.</span>{/if}

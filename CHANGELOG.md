@@ -4,6 +4,12 @@ Changes in this fork of [jacksteamdev/obsidian-mcp-tools](https://github.com/jac
 
 The reasoning behind each change, and how it was verified, is in [CLAUDE.md](CLAUDE.md) (in Japanese).
 
+## Unreleased
+
+### Fixed
+
+- Clicking "Build index" or "Rebuild" more than once no longer stacks several confirmation dialogs. The button is disabled and reads "Estimating..." while the vault is read for the estimate, and stays disabled until the dialog is closed. Before, pressing "Start" in a second "Rebuild" dialog discarded the build in progress and started over. A failed estimate now shows a notice. The index is not rebuilt.
+
 ## 0.4.0 - 2026-12-26
 
 Improvements to semantic search. **Rebuild the index after upgrading** ("Build index" in the settings); semantic search returns an error until you do. Install the plugin and the MCP server from the same release.
